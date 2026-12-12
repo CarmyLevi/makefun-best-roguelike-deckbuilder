@@ -1,0 +1,125 @@
+// Branching run map for GLOOMCARDS: fifteen floors of rooms ending in the
+// boss. Every node can reach the boss and every node is reachable, so the
+// road ahead is always a real choice between risk and recovery.
+
+export const FLOORS = 15;
+
+export const NODE_TYPES = {
+  battle: { label: 'Battle', icon: 'sword' },
+  elite: { label: 'Elite', icon: 'skull' },
+  event: { label: '? Event', icon: 'question' },
+  shop: { label: 'Shop', icon: 'pearl' },
+  rest: { label: 'Rest Site', icon: 'flame' },
+  treasure: { label: 'Treasure', icon: 'chest' },
+  boss: { label: 'The Drowned Monarch', icon: 'crown' },
+};
+
+function nodeTypeFor(floor, rng) {
+  if (floor === 1) return 'battle';
+  if (floor === FLOORS) return 'boss';
+  if (floor === 8) return 'treasure';
+  if (floor === FLOORS - 1) return 'rest';
+  const weights = [
+    ['battle', 46],
+    ['event', 18],
+    ['rest', floor >= 4 ? 12 : 4],
+    ['shop', floor >= 3 ? 10 : 0],
+    ['elite', floor >= 5 ? 13 : 0],
+    ['treasure', 3],
+  ];
+  return rng.weighted(weights);
+}
+
+export function generateMap(rng) {
+  const floors = [];
+  for (let floor = 1; floor <= FLOORS; floor++) {
+    const count = floor === FLOORS ? 1 : rng.int(3, 4);
+    const row = [];
+    for (let i = 0; i < count; i++) {
+      row.push({
+        id: `f${floor}n${i}`,
+        floor,
+        index: i,
+        x: count === 1 ? 0.5 : 0.12 + (0.76 * i) / (count - 1) + (rng.next() - 0.5) * 0.05,
+        type: nodeTypeFor(floor, rng),
+        next: [],
+        visited: false,
+      });
+    }
+    floors.push(row);
+  }
+  // Edges: each node links to the nearest node(s) above; then any node above
+  // left without a parent adopts the nearest node below, keeping the whole
+  // map connected from floor 1 to the boss.
+  for (let f = 0; f < FLOORS - 1; f++) {
+    const here = floors[f];
+    const above = floors[f + 1];
+    for (const node of here) {
+      const sorted = above.slice().sort((a, b) => Math.abs(a.x - node.x) - Math.abs(b.x - node.x));
+      node.next.push(sorted[0].id);
+      if (sorted[1] && rng.chance(0.45)) node.next.push(sorted[1].id);
+    }
+    for (const up of above) {
+      const hasParent = here.some((n) => n.next.includes(up.id));
+      if (!hasParent) {
+        const nearest = here.slice().sort((a, b) => Math.abs(a.x - up.x) - Math.abs(b.x - up.x))[0];
+        nearest.next.push(up.id);
+      }
+    }
+    for (const node of here) node.next = [...new Set(node.next)];
+  }
+  return { floors, currentId: null };
+}
+
+export function nodeById(map, id) {
+  for (const row of map.floors) {
+    const found = row.find((n) => n.id === id);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function availableNodes(map) {
+  if (!map.currentId) return map.floors[0].slice();
+  const current = nodeById(map, map.currentId);
+  if (!current) return [];
+  return current.next.map((id) => nodeById(map, id)).filter(Boolean);
+}
+
+export function mapStats(map) {
+  const counts = {};
+  let paths = 0;
+  for (const row of map.floors) {
+    for (const node of row) {
+      counts[node.type] = (counts[node.type] ?? 0) + 1;
+      paths += node.next.length;
+    }
+  }
+  return { counts, paths, floors: map.floors.length };
+}
+
+export function reachableToBoss(map) {
+  // Reverse walk from the boss: true when every floor-1 node can reach it.
+  const parents = new Map();
+  for (const row of map.floors) {
+    for (const node of row) {
+      for (const nxt of node.next) {
+        if (!parents.has(nxt)) parents.set(nxt, []);
+        parents.get(nxt).push(node.id);
+      }
+    }
+  }
+  const boss = map.floors[FLOORS - 1][0];
+  const seen = new Set([boss.id]);
+  const queue = [boss.id];
+  while (queue.length) {
+    const id = queue.pop();
+    for (const p of parents.get(id) ?? []) {
+      if (!seen.has(p)) {
+        seen.add(p);
+        queue.push(p);
+      }
+    }
+  }
+  return map.floors[0].every((n) => seen.has(n.id));
+}
