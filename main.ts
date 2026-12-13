@@ -1,5 +1,7 @@
 // GLOOMCARDS — The Sunken Crown: make.fun best-roguelike-deckbuilder-game
-// entry hand-in (Node 22, standard library only). The game is this
+// entry hand-in (Node 22, standard library only). Resubmit push: 53 cards,
+// 19 relics, 10 potions, 15 enemies, a two-phase boss and richer staged
+// screenshots (relic bar, potion belt, Phase 2 banner). The game is this
 // directory's game/ folder: plain static files a desktop browser loads
 // offline (game/index.html plus its ES modules, no library, no network).
 // This program copies game/ and screenshots/ beside this file to /output
@@ -8,6 +10,8 @@
 // the same bytes: the copy is verbatim and buildDossier is deterministic.
 //
 // Play it locally with `node serve.ts`, then open http://localhost:8080.
+// The four screenshots are deterministic ?shot= renders (combat vs three
+// new enemies, branching map, card-draft reward, boss Phase 2).
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 

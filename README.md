@@ -13,9 +13,24 @@ take the crown from the Drowned Monarch — or join his court forever.
 Two heroes, two ways to play: **Mara the Diver** builds Flow by alternating
 card types and spends it on bonus effects; **Sef the Inkbound** stacks
 Toxin, discards for value, and turns a messy hand into a weapon. The pool
-holds 47 cards, 15 relics, 8 potions, 12 enemy types, 3 elites, 6 story
+holds 53 cards, 19 relics, 10 potions, 15 enemy types, 3 elites, 6 story
 events, a shop, rest sites and a two-phase boss. Every run is seeded:
 share a seed and race the same descent.
+
+Combat depth to plan around: a potion belt (3 slots, 4 with the Wide
+Potion Belt relic) holding heals, energy surges, block brews and worse;
+a relic bar whose rules are real engine law — the Dawn Lantern makes your
+first card each combat free, the Scavenger's Hook draws on every kill,
+the Tidewall Charm carries half your Block over once per combat. The
+deep keeps adding teeth: Needle Rays strike three times, Barnacle Brutes
+buff themselves behind Block and Spines, and Choir Medusas summon the
+brood. At half health the Drowned Monarch's crown cracks: Phase 2 grants
+Might and Artifact, summons a courtier, and unlocks the Decree of Ruin
+and a heavier Crownfall. The fifteen-floor map always offers a shop, an
+event, an elite and a rest site among its branching rooms, and skipping a
+card draft pays 15 Pearls instead. Win once and the deep pushes back:
+three Ascension levels make enemies hardier and rewards richer, and your
+best descent is remembered between visits.
 
 ## Run it
 
@@ -37,11 +52,15 @@ code; all sound is synthesized with WebAudio.
 
 - `game/src/engine.js` — pure rules, no DOM: combat, Flow, statuses,
   rewards, shop, rest sites, events and the full run loop. Node-testable.
-- `game/src/cards.js` — the 47-card pool as data: costs, ops, upgrades.
-- `game/src/enemies.js` — enemy move tables and encounter bands.
-- `game/src/mapgen.js` — the branching fifteen-floor map, always connected.
-- `game/src/render.js` — every screen: battlefield, fanned hand, map,
-  reward, shop and overlays, plus floating damage numbers.
+- `game/src/cards.js` — the 53-card pool as data: costs, ops, upgrades.
+- `game/src/enemies.js` — 15 enemy move tables (multi-hit, self-buff,
+  summon and charge patterns) and encounter bands by depth.
+- `game/src/mapgen.js` — the branching fifteen-floor map (battle, elite,
+  event, shop, rest, treasure, boss), always connected, always varied.
+- `game/src/render.js` — every screen: battlefield with relic bar and
+  potion belt, fanned hand, branching map with legend, card-draft rewards
+  with rarity frames, shop, events, a deck viewer grouped by card type,
+  and floating damage numbers.
 - `game/src/art.js` — all SVG artwork: icons, heroes, creatures.
 - `game/src/audio.js` — WebAudio-synthesized effects and the ambient loop.
 - `game/src/main.js` — boot, input, backdrop, screenshot staging.
@@ -55,9 +74,15 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 The engine tests replay whole seeded runs with a greedy bot: the same seed
 must produce the identical outcome twice, and across sixteen seeds the bot
-wins some runs and loses others — the balance smoke test. Screenshots in
+wins some runs and loses others — the balance smoke test. Focused unit
+checks cover the potion belt, the Dawn Lantern / Scavenger's Hook /
+Tidewall Charm / Wide Belt relic rules, the boss Phase 2 trigger, the
+skip-for-Pearls draft, and the map's node-type guarantees. Screenshots in
 `screenshots/` are real browser renders of the `?shot=` scenes listed in
-`shots.json` (combat, map, reward, boss).
+`shots.json`: a three-enemy fight with intents, relic bar and potion belt
+(1-combat), the branching map with legend and road taken (2-map), a
+card-draft reward with relic and potion lines (3-reward), and the
+Monarch's Phase 2 under a charging Crownfall (4-boss).
 
 ---
 
