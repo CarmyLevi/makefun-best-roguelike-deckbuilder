@@ -1,9 +1,12 @@
 // GLOOMCARDS — The Sunken Crown: make.fun best-roguelike-deckbuilder-game
-// entry hand-in (Node 22, standard library only). v3 push: 61 cards,
-// 23 relics, 12 potions, 18 enemies, Burn/Shatter statuses, elite enrage,
-// a three-phase boss, combo meter, replay codes + run summary, onboarding
-// and reduced-motion support. Staged screenshots show the Burn/Shatter
-// cover fight and the Phase 3 boss. The game is this
+// entry hand-in (Node 22, standard library only). v4 push: 78 cards,
+// 31 relics, 15 potions, 29 foes (5 elites, 2 act bosses, final boss),
+// 3 acts + Endless, rotating Eclipse tides (Gloam/Umbra/Corona every
+// 3 turns), a live per-enemy damage forecast, Burn/Shatter statuses,
+// elite enrage, boss phases, combo meter, replay codes + run summary,
+// onboarding and reduced-motion support. Staged screenshots show the
+// Corona Eclipse-Warden cover fight with forecast chips and the Phase 3
+// boss. The game is this
 // directory's game/ folder: plain static files a desktop browser loads
 // offline (game/index.html plus its ES modules, no library, no network).
 // This program copies game/ and screenshots/ beside this file to /output
@@ -12,9 +15,11 @@
 // the same bytes: the copy is verbatim and buildDossier is deterministic.
 //
 // Play it locally with `node serve.ts`, then open http://localhost:8080.
-// The four screenshots are deterministic ?shot= renders (Burn/Shatter
-// cover combat with combo + relic bar + potion belt, branching map,
-// v3 card-draft reward, boss Phase 3 under Crownfall 30).
+// The four screenshots are deterministic ?shot= renders (Corona cover
+// combat vs the Eclipse Warden with forecast panel + per-enemy forecast
+// chips, Eclipse bar, combo, relic bar and potion belt; the 3-act map
+// with boss gates; an act-boss Eclipse card draft; boss Phase 3 under
+// Crownfall with its charge forecast).
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
