@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 import {
   createRun, enterNode, playCard, endTurn, resolvePending, canPlay, usePotion,
   combatRewards, claimRewardCard, shopBuy, leaveShop, restAction,
-  eventChoice, leaveTreasure,
+  eventChoice, leaveTreasure, gainRelic, gainPotion, startCombat, makeEnemy,
+  effectiveCost, deckGrouped, RELICS, POTIONS, SKIP_REWARD_GOLD,
 } from '../game/src/engine.js';
+import { ENEMIES } from '../game/src/enemies.js';
 import { effectiveCard, CARDS } from '../game/src/cards.js';
 import { availableNodes, reachableToBoss, mapStats } from '../game/src/mapgen.js';
 
@@ -183,9 +185,157 @@ for (let i = 0; i < runs; i++) {
   deepest = Math.max(deepest, result.floor);
   console.log(`seed balance-${i} ${heroId}: floor ${result.floor}, victory=${result.victory}, combats=${result.combatsWon}, deck=${result.deckSize}`);
 }
+// Ascension runs terminate too, and hardier enemies show up in the numbers.
+{
+  const run = createRun('ascension-check', 'diver', 2);
+  enterNode(run, availableNodes(run.map)[0].id);
+  assert.equal(run.screen, 'combat');
+  const enemy = run.combat.enemies[0];
+  assert.ok(enemy.maxHp >= 26, 'ascension scales enemy HP up');
+  botCombat(run);
+  console.log('ascension run ok:', enemy.name, 'maxHp', enemy.maxHp);
+}
+
 console.log(`bot wins ${wins}/${runs}, deepest floor ${deepest}`);
 assert.ok(deepest >= 10, 'bot regularly reaches the late game');
 assert.ok(wins >= 1, 'the game is winnable by a greedy bot');
 assert.ok(wins <= runs - 2, 'the game is not trivially easy');
+
+// ---- resubmit-push systems: potions, new enemies, boss phase 2, relics ----
+
+function freshCombat(seed = 'unit-1') {
+  const run = createRun(seed, 'diver');
+  run.floor = 6;
+  const combat = startCombat(run, 'battle');
+  return { run, combat };
+}
+
+// Content counts the README promises.
+assert.equal(Object.keys(CARDS).length, 54, '54 cards incl. curse');
+assert.equal(Object.keys(RELICS).length, 19, '19 relics');
+assert.equal(Object.keys(POTIONS).length, 10, '10 potions');
+assert.equal(Object.keys(ENEMIES).length, 15, '15 enemy types incl. elites + boss');
+for (const id of ['needle_ray', 'barnacle_brute', 'choir_medusa']) assert.ok(ENEMIES[id], `${id} exists`);
+assert.ok(ENEMIES.needle_ray.moves.some((m) => m.kind === 'attack' && m.hits >= 3), 'ray is multi-hit');
+assert.ok(ENEMIES.barnacle_brute.moves.some((m) => m.kind === 'buff' && !m.all), 'brute buffs itself');
+assert.ok(ENEMIES.choir_medusa.moves.some((m) => m.kind === 'summon'), 'medusa summons');
+assert.ok(ENEMIES.drowned_monarch.enrageMoves.some((m) => m.label === 'Decree of Ruin'), 'phase 2 has a new intent');
+
+// Potions: heal / energy / block / new surge + hex, all through usePotion.
+{
+  const { run, combat } = freshCombat();
+  run.hp = 40;
+  gainPotion(run, 'healing_draught');
+  gainPotion(run, 'energy_tonic');
+  gainPotion(run, 'block_brew');
+  const e0 = combat.energy;
+  usePotion(run, run.potions.indexOf('healing_draught'));
+  assert.equal(run.hp, 52, 'healing draught heals 12');
+  usePotion(run, run.potions.indexOf('energy_tonic'));
+  assert.equal(combat.energy, e0 + 2, 'energy tonic grants 2 energy');
+  usePotion(run, run.potions.indexOf('block_brew'));
+  assert.ok(combat.playerBlock >= 12, 'block brew grants 12 block');
+  gainPotion(run, 'surge_flask');
+  const handBefore = combat.hand.length;
+  usePotion(run, run.potions.indexOf('surge_flask'));
+  assert.ok(combat.flow >= 2 && combat.hand.length === handBefore + 1, 'surge flask: +2 Flow, draw 1');
+  gainPotion(run, 'hex_vial');
+  usePotion(run, run.potions.indexOf('hex_vial'));
+  assert.ok(combat.enemies.every((e) => !e.alive || e.statuses.vulnerable >= 2), 'hex vial applies vulnerable to all');
+}
+
+// Wide belt: 4th slot works.
+{
+  const run = createRun('unit-belt', 'diver');
+  assert.equal(run.potions.length, 3, 'belt starts at 3 slots');
+  gainRelic(run, 'wide_belt');
+  assert.equal(run.potions.length, 4, 'wide belt adds a slot');
+  for (const id of ['healing_draught', 'energy_tonic', 'block_brew', 'hex_vial']) assert.ok(gainPotion(run, id), 'four potions fit');
+  assert.equal(gainPotion(run, 'fire_flask'), false, 'full belt rejects a 5th potion');
+}
+
+// Dawn Lantern: first card free, second card pays.
+{
+  const { run, combat } = freshCombat('unit-dawn');
+  gainRelic(run, 'dawn_lantern');
+  combat.hand = [{ uid: 1, id: 'tide_slam', upgraded: false }, { uid: 2, id: 'tide_slam', upgraded: false }];
+  combat.energy = 3;
+  assert.equal(effectiveCost(run, combat, combat.hand[0]), 0, 'first card costs 0 with dawn lantern');
+  playCard(run, 0, 0);
+  assert.equal(combat.energy, 3, 'free first card spent no energy');
+  assert.equal(effectiveCost(run, combat, combat.hand[0]), 2, 'second card pays full cost');
+  playCard(run, 0, 0);
+  assert.equal(combat.energy, 1, 'second card paid 2 energy');
+}
+
+// Scavenger's Hook: kill draws a card.
+{
+  const { run, combat } = freshCombat('unit-scav');
+  gainRelic(run, 'scavengers_hook');
+  const dummy = makeEnemy('glass_jelly', run.rng, 6);
+  dummy.hp = 3;
+  const survivor = makeEnemy('reefback_crab', run.rng, 6);
+  combat.enemies = [dummy, survivor];
+  combat.hand = [{ uid: 3, id: 'tide_slam', upgraded: false }];
+  const handBefore = combat.hand.length;
+  playCard(run, 0, 0);
+  assert.ok(!dummy.alive, 'dummy died');
+  assert.equal(combat.hand.length, handBefore, 'kill drew 1 card (played 1, drew 1)');
+}
+
+// Tidewall Charm: half block carries once, then fades normally.
+{
+  const { run, combat } = freshCombat('unit-tidewall');
+  gainRelic(run, 'tidewall_charm');
+  // A harmless enemy (defending) so the Block survives to the turn boundary.
+  const jelly = makeEnemy('glass_jelly', run.rng, 6);
+  jelly.intent = { kind: 'defend', block: 6, label: 'Pulse Away' };
+  combat.enemies = [jelly];
+  combat.playerBlock = 11;
+  endTurn(run);
+  assert.equal(combat.playerBlock, 5, 'tidewall carried floor(11/2)=5 block');
+  combat.playerBlock = 9;
+  endTurn(run);
+  assert.equal(combat.playerBlock, 0, 'tidewall only carries once per combat');
+}
+
+// Boss phase 2 at <=50% HP: phase flag, artifact, summon, enrage table.
+{
+  const run = createRun('unit-boss', 'diver');
+  run.floor = 15;
+  const combat = startCombat(run, 'boss');
+  const boss = combat.enemies[0];
+  boss.hp = Math.floor(boss.maxHp / 2) + 5;
+  combat.hand = [{ uid: 4, id: 'leviathan_bite', upgraded: false }];
+  combat.energy = 3;
+  const enemiesBefore = combat.enemies.length;
+  playCard(run, 0, 0);
+  assert.equal(boss.phase, 2, 'boss entered phase 2 at half HP');
+  assert.ok(boss.enraged && boss.statuses.artifact >= 2 && boss.statuses.might >= 2, 'phase 2 grants might + artifact');
+  assert.equal(combat.enemies.length, enemiesBefore + 1, 'phase 2 summoned a courtier');
+  assert.ok(ENEMIES.drowned_monarch.enrageMoves.some((m) => m.label === boss.intent.label), 'phase 2 intent comes from the enrage table');
+}
+
+// Skip-for-gold + deck grouping.
+{
+  const run = createRun('unit-skip', 'diver');
+  run.rewards = { gold: 20, cards: ['brace'], relic: null, potion: null, boss: false };
+  const goldBefore = run.gold;
+  const deckBefore = run.deck.length;
+  claimRewardCard(run, null);
+  assert.equal(run.gold, goldBefore + SKIP_REWARD_GOLD, 'skipping pays 15 pearls');
+  assert.equal(run.deck.length, deckBefore, 'skip adds no card');
+  const groups = deckGrouped(run);
+  assert.ok(groups.attack.length && groups.skill.length, 'deck groups attacks and skills');
+  const total = Object.values(groups).flat().reduce((s, e) => s + e.count, 0);
+  assert.equal(total, run.deck.length, 'grouped counts cover the whole deck');
+}
+
+// Map guarantees: shop, event, elite, rest appear on every seed.
+for (let i = 0; i < 8; i++) {
+  const run = createRun(`map-guarantee-${i}`, 'diver');
+  const types = new Set(run.map.floors.flat().map((n) => n.type));
+  for (const t of ['shop', 'event', 'elite', 'rest', 'boss']) assert.ok(types.has(t), `seed ${i} map has a ${t} node`);
+}
 
 console.log('ALL ENGINE TESTS PASSED');
