@@ -105,11 +105,51 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ---- combat ------------------------------------------------------------ */
 .combat { max-width: 1220px; margin: 0 auto; padding: 10px 14px 6px; position: relative; }
+/* v4: Eclipse bar, damage forecast panel + per-enemy forecast chips */
+.eclipse-bar {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+  max-width: 1080px; margin: 22px auto 2px; background: rgba(8, 28, 52, 0.92);
+  border: 1px solid var(--panel-edge); border-radius: 999px; padding: 6px 14px; font-size: 13px;
+}
+.eclipse-label { font-weight: 900; letter-spacing: 1.6px; color: var(--glow); display: inline-flex; gap: 5px; align-items: center; }
+.eclipse-phase { display: inline-flex; gap: 4px; align-items: center; color: var(--ink-dim); border: 1px solid transparent; border-radius: 999px; padding: 3px 10px; font-weight: 700; }
+.eclipse-phase.active { color: #0a2438; background: linear-gradient(90deg, #ffe9a8, #6ee7ff); border-color: #fff3cf; box-shadow: 0 0 12px rgba(110, 231, 255, 0.45); }
+.eclipse-arrow { color: var(--ink-dim); }
+.eclipse-desc { color: var(--ink-dim); }
+.eclipse-desc strong { color: var(--ink); }
+.forecast-panel {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  background: rgba(58, 16, 24, 0.92); border: 1.5px solid var(--danger); border-radius: 10px;
+  padding: 5px 10px; margin: 4px auto; max-width: 230px; font-size: 13px; color: #ffe3e3;
+}
+.forecast-panel strong { font-size: 15px; color: #fff; }
+.forecast-panel span { font-size: 11.5px; color: #ffb199; text-align: center; line-height: 1.35; }
+.forecast-panel.heavy { box-shadow: 0 0 16px rgba(255, 107, 107, 0.45); }
+.forecast-panel.lethal { background: #7a1616; animation: pulse 0.9s ease-in-out infinite; }
+.hpforecast {
+  position: absolute; top: 0; height: 100%;
+  background: repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 5px, rgba(255,107,107,0.95) 5px 10px);
+  border-left: 2px solid #fff;
+}
+.fc-row { margin: 1px 0 2px; }
+.fc-chip {
+  display: inline-block; font-size: 12px; font-weight: 900; border-radius: 999px; padding: 2px 9px;
+  border: 1.5px solid; background: rgba(4, 22, 38, 0.92);
+}
+.fc-chip.hit { color: #ffb199; border-color: var(--danger); }
+.fc-chip.safe { color: var(--good); border-color: var(--good); }
+.fc-chip.dies { color: #0a2438; background: var(--good); border-color: #eafff2; }
+.fc-chip.charge { color: #ffe9a8; border-color: var(--brass); }
+.content-counts {
+  display: inline-flex; gap: 6px; align-items: center; color: #ffe9a8; font-weight: 800; font-size: 15px;
+  background: rgba(107, 78, 0, 0.35); border: 1px solid rgba(244, 201, 93, 0.6); border-radius: 999px; padding: 6px 16px; margin: 0 auto 20px;
+}
+.act-clear { color: var(--brass); font-weight: 800; }
 .turn-banner {
   position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
   color: var(--ink-dim); font-size: 13px; letter-spacing: 2px; text-transform: uppercase;
 }
-.battlefield { display: flex; align-items: flex-start; gap: 10px; min-height: 340px; padding-top: 26px; }
+.battlefield { display: flex; align-items: flex-start; gap: 10px; min-height: 306px; padding-top: 8px; }
 .player-side { width: 230px; text-align: center; position: relative; }
 .player-art .creature { width: 170px; height: 170px; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.5)); }
 .player-name, .enemy-name { font-weight: 800; margin: 4px 0; text-shadow: 0 1px 3px #000; }
@@ -195,7 +235,7 @@ body.shot .card.playable { animation: none; }
   border-radius: 6px; overflow: hidden; margin: 4px auto; max-width: 210px;
 }
 .hpfill { height: 100%; background: linear-gradient(90deg, #c0392b, #e74c3c); transition: width 0.35s ease; }
-.hptext { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 2px #000; }
+.hptext { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
 .blocktag { color: var(--glow); margin-left: 6px; display: inline-flex; align-items: center; gap: 2px; }
 
 .chips { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
@@ -297,6 +337,14 @@ body.shot .card.playable { animation: none; }
 }
 .map-hint { color: var(--ink-dim); font-size: 14px; }
 .map-svg { width: min(880px, 100%, calc((100vh - 215px) * 1.375)); height: auto; background: rgba(4, 22, 38, 0.55); border: 1px solid var(--panel-edge); border-radius: 14px; }
+.act-band { fill: rgba(20, 80, 110, 0.16); stroke: rgba(120, 200, 240, 0.22); stroke-width: 1; }
+.act-band.act-2 { fill: rgba(90, 40, 110, 0.18); stroke: rgba(200, 150, 255, 0.25); }
+.act-band.act-3 { fill: rgba(110, 70, 10, 0.20); stroke: rgba(244, 201, 93, 0.30); }
+.act-label { fill: var(--glow); font-size: 13px; font-weight: 900; letter-spacing: 1.2px; paint-order: stroke; stroke: #04182a; stroke-width: 4px; }
+.act-boss-label { fill: var(--brass); font-size: 11.5px; font-weight: 800; letter-spacing: 0.6px; text-anchor: end; paint-order: stroke; stroke: #04182a; stroke-width: 4px; }
+.boss-node-label { fill: #ffe9a8; font-size: 10.5px; font-weight: 800; text-anchor: middle; paint-order: stroke; stroke: #04182a; stroke-width: 4px; }
+.map-node.type-actboss circle { fill: #3d2a10; stroke: var(--brass); stroke-width: 3; }
+.map-node.type-actboss { color: #ffe9a8; }
 .map-path { fill: none; stroke: rgba(159, 195, 217, 0.35); stroke-width: 2; stroke-dasharray: 5 5; }
 .map-path.walked { stroke: rgba(122, 255, 176, 0.55); }
 .map-path.active { stroke: var(--brass); stroke-width: 2.6; }
@@ -377,6 +425,40 @@ body.shot .card.playable { animation: none; }
 
 body.shot .intent.danger, body.shot .intent.kind-charge, body.shot .map-node.available circle { animation: none; }
 body.shot .hand-slot { transition: none; }
+/* Screenshot staging fits 1280x800: the whole combat (Eclipse bar,
+   forecast, battlefield, banners, HUD and the fanned hand) stays in frame. */
+body.shot .topbar { padding: 4px 16px; }
+body.shot .topbar .relics, body.shot .topbar .potions { display: none; }
+body.shot .combat { padding-top: 2px; }
+body.shot .turn-banner { top: 3px; font-size: 11.5px; }
+body.shot .eclipse-bar { margin-top: 19px; padding: 4px 12px; font-size: 12px; }
+body.shot .battlefield { min-height: 204px; padding-top: 2px; }
+body.shot .player-side { width: 248px; }
+body.shot .player-art .creature { width: 92px; height: 92px; }
+body.shot .enemy .creature { width: 92px; height: 92px; }
+body.shot .enemy.boss .creature { width: 118px; height: 118px; }
+body.shot .chip { font-size: 11px; padding: 1px 6px; }
+body.shot .enemy-side { gap: 8px; }
+body.shot .intent { font-size: 13px; padding: 3px 9px; }
+body.shot .intent-label { font-size: 10px; }
+body.shot .forecast-panel { padding: 4px 8px; margin: 2px auto; }
+body.shot .forecast-panel strong { font-size: 13.5px; }
+body.shot .phase-banner, body.shot .combo-banner { padding: 5px 12px; font-size: 13px; margin: 3px auto; }
+body.shot .status-legend { margin: 2px auto 0; }
+body.shot .combat-hud { margin: 2px auto 0; }
+body.shot .relic-bar, body.shot .potion-belt { padding: 4px 8px; }
+body.shot .relic-bar { gap: 4px; }
+body.shot .relic-chip { font-size: 10.5px; padding: 2px 6px; }
+body.shot .belt-slot { font-size: 11px; padding: 3px 7px; }
+body.shot .hand { min-height: 168px; }
+body.shot .card { --card-h: 160px; --card-w: 142px; }
+body.shot .card-name { font-size: 12px; min-height: 15px; }
+body.shot .card-art { height: 30px; }
+body.shot .card-text { font-size: 10.5px; line-height: 1.25; }
+body.shot .energy-orb { width: 62px; height: 62px; font-size: 24px; }
+body.shot .combat-log { margin-top: 3px; font-size: 11px; }
+body.shot .combat-log div:not(:last-child) { display: none; }
+body.shot .player-side .floater.staged { top: -4px; left: 6%; }
 
 /* ---- v3: combo, tutorial, summary, motion & touch ------------------------ */
 .combo-banner {
