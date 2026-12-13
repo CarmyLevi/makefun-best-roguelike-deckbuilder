@@ -9,18 +9,15 @@ import {
   combatRewards, claimRewardCard, shopBuy, leaveShop, restAction,
   eventChoice, leaveTreasure, gainRelic, gainPotion, startCombat, makeEnemy,
   effectiveCost, deckGrouped, RELICS, POTIONS, SKIP_REWARD_GOLD, runSummary, replayCode,
+  forecastDamage, eclipsePhase, ECLIPSE_PHASES, continueEndless,
 } from '../game/src/engine.js';
 import { ENEMIES } from '../game/src/enemies.js';
 import { effectiveCard, CARDS } from '../game/src/cards.js';
-import { availableNodes, reachableToBoss, mapStats } from '../game/src/mapgen.js';
+import { availableNodes, reachableToBoss, mapStats, actForFloor, ACTS } from '../game/src/mapgen.js';
 
-function incomingDamage(combat) {
-  let total = 0;
-  for (const e of combat.enemies) {
-    if (e.alive && e.intent?.kind === 'attack') total += e.intent.dmg * (e.intent.hits ?? 1);
-    if (e.alive && e.intent?.kind === 'charge') total += e.intent.then?.dmg ?? 0;
-  }
-  return total;
+function incomingDamage(run, combat) {
+  // The bot reads the same forecast the player sees (v4).
+  return forecastDamage(run, combat).total;
 }
 
 function botCombat(run) {
@@ -38,7 +35,11 @@ function botCombat(run) {
     const healSlot = run.potions.indexOf('healing_draught');
     if (healSlot !== -1 && run.hp / run.maxHp < 0.35) { usePotion(run, healSlot); continue; }
     const blockSlot = run.potions.indexOf('block_brew');
-    if (blockSlot !== -1 && incomingDamage(combat) > run.hp * 0.6) { usePotion(run, blockSlot); continue; }
+    if (blockSlot !== -1 && incomingDamage(run, combat) > run.hp * 0.6) { usePotion(run, blockSlot); continue; }
+    const fcTonicSlot = run.potions.indexOf('forecast_tonic');
+    if (fcTonicSlot !== -1 && incomingDamage(run, combat) >= 14) { usePotion(run, fcTonicSlot); continue; }
+    const coronaSlot = run.potions.indexOf('corona_flask');
+    if (coronaSlot !== -1 && combat.enemies.some((e) => e.alive && e.hp > 25)) { usePotion(run, coronaSlot); continue; }
     const fireSlot = run.potions.indexOf('fire_flask');
     if (fireSlot !== -1) {
       const target = combat.enemies.findIndex((e) => e.alive && e.hp <= 15);
@@ -75,23 +76,24 @@ function botCombat(run) {
     }
     const alive = combat.enemies.map((e, i) => ({ e, i })).filter(({ e }) => e.alive);
     const weakest = alive.slice().sort((a, b) => a.e.hp - b.e.hp)[0];
-    const incoming = incomingDamage(combat);
+    const incoming = incomingDamage(run, combat);
     const pick = (pred) => playable.find(pred);
-    const attackDamage = (def) => def.fx.reduce((sum, fx) => sum + (fx[0] === 'dmg' ? fx[1] * (fx[2] ?? 1) : fx[0] === 'dmgAll' ? fx[1] : fx[0] === 'dmgBreak' ? fx[1] + weakest.e.block : fx[0] === 'detonateBurn' ? weakest.e.statuses.burn * (fx[1] ?? 2) : fx[0] === 'dmgBurn' ? fx[1] + fx[2] * weakest.e.statuses.burn : fx[0] === 'status' && fx[1] === 'burn' ? fx[2] * 2 : 0), 0);
+    const phaseIdx = eclipsePhase(combat).index;
+    const attackDamage = (def) => def.fx.reduce((sum, fx) => sum + (fx[0] === 'dmg' ? fx[1] * (fx[2] ?? 1) : fx[0] === 'dmgAll' ? fx[1] : fx[0] === 'dmgBreak' ? fx[1] + weakest.e.block : fx[0] === 'detonateBurn' ? weakest.e.statuses.burn * (fx[1] ?? 2) : fx[0] === 'dmgBurn' ? fx[1] + fx[2] * weakest.e.statuses.burn : fx[0] === 'dmgEclipse' ? fx[1] + (phaseIdx === fx[3] ? fx[2] : 0) : fx[0] === 'dmgAllEclipse' ? fx[1] + (phaseIdx === fx[3] ? fx[2] : 0) : fx[0] === 'dmgBurnShatter' ? fx[1] + fx[2] * weakest.e.statuses.burn + (weakest.e.statuses.shatter > 0 ? fx[3] : 0) : fx[0] === 'status' && fx[1] === 'burn' ? fx[2] * 2 : fx[0] === 'burnEclipse' ? (fx[1] + (phaseIdx === 2 ? fx[2] : 0)) * 2 : 0), 0);
     let choice =
       // take lethal when it is there
       pick(({ def }) => def.type === 'attack' && attackDamage(def) >= weakest.e.hp + weakest.e.block) ??
       // break a guarded enemy before wasting attacks into Block
       (weakest.e.block >= 6 ? pick(({ def }) => def.fx.some((fx) => fx[0] === 'dmgBreak' || (fx[0] === 'status' && (fx[1] === 'shatter' || fx[1] === 'burn')))) : null) ??
       pick(({ def }) => def.type === 'power') ??
-      (incoming > combat.playerBlock + 3 ? pick(({ def }) => def.fx.some((fx) => fx[0] === 'block' || fx[0] === 'doubleBlock')) : null) ??
+      (incoming > combat.playerBlock + 3 ? pick(({ def }) => def.fx.some((fx) => fx[0] === 'block' || fx[0] === 'doubleBlock' || fx[0] === 'blockForecast' || fx[0] === 'blockEclipse')) : null) ??
       pick(({ def }) => def.type === 'attack') ??
       pick(({ def }) => def.fx.some((fx) => fx[0] === 'energy' || fx[0] === 'draw')) ??
-      pick(({ def }) => def.fx.some((fx) => fx[0] === 'block')) ??
+      pick(({ def }) => def.fx.some((fx) => fx[0] === 'block' || fx[0] === 'blockForecast' || fx[0] === 'blockEclipse')) ??
       playable[0];
     let target = choice.def.target === 'enemy' ? weakest.i : null;
-    if (choice.def.fx.some((fx) => fx[0] === 'dmgBreak')) target = alive.slice().sort((a, b) => b.e.block - a.e.block)[0].i;
-    if (choice.def.fx.some((fx) => fx[0] === 'detonateBurn' || fx[0] === 'dmgBurn')) target = alive.slice().sort((a, b) => b.e.statuses.burn - a.e.statuses.burn)[0].i;
+    if (choice.def.fx.some((fx) => fx[0] === 'dmgBreak' || fx[0] === 'drawIfBlock')) target = alive.slice().sort((a, b) => b.e.block - a.e.block)[0].i;
+    if (choice.def.fx.some((fx) => fx[0] === 'detonateBurn' || fx[0] === 'dmgBurn' || fx[0] === 'dmgBurnShatter')) target = alive.slice().sort((a, b) => b.e.statuses.burn - a.e.statuses.burn)[0].i;
     playCard(run, choice.index, target);
   }
   if (!combat.over) {
@@ -110,7 +112,8 @@ function botRun(seed, heroId) {
   assert.ok(reachableToBoss(run.map), 'map reaches the boss');
   const stats = mapStats(run.map);
   assert.equal(stats.floors, 15, 'map has fifteen floors');
-  assert.equal(stats.counts.boss, 1, 'map ends in exactly one boss');
+  assert.equal(stats.counts.boss, 1, 'map ends in exactly one final boss');
+  assert.equal(stats.counts.actboss, 2, 'map has two act-boss gates');
   assert.ok(stats.paths >= 40, 'map branches richly');
   let steps = 0;
   while (!run.over && steps++ < 300) {
@@ -218,11 +221,14 @@ function freshCombat(seed = 'unit-1') {
   return { run, combat };
 }
 
-// Content counts the README promises (v3).
-assert.equal(Object.keys(CARDS).length, 62, '62 cards incl. curse');
-assert.equal(Object.keys(RELICS).length, 23, '23 relics');
-assert.equal(Object.keys(POTIONS).length, 12, '12 potions');
-assert.equal(Object.keys(ENEMIES).length, 18, '18 enemy types incl. elites + boss');
+// Content counts the README promises (v4).
+assert.equal(Object.keys(CARDS).length, 79, '79 cards incl. curse (78 playable)');
+assert.equal(Object.values(CARDS).filter((c) => c.rarity !== 'curse').length, 78, '78 playable cards');
+assert.equal(Object.keys(RELICS).length, 31, '31 relics');
+assert.equal(Object.keys(POTIONS).length, 15, '15 potions');
+assert.equal(Object.keys(ENEMIES).length, 29, '29 foes incl. 5 elites, 2 act bosses + final boss');
+assert.equal(Object.values(ENEMIES).filter((e) => e.elite).length, 5, '5 elites');
+assert.equal(Object.values(ENEMIES).filter((e) => e.actBoss).length, 2, '2 act bosses');
 for (const id of ['needle_ray', 'barnacle_brute', 'choir_medusa']) assert.ok(ENEMIES[id], `${id} exists`);
 assert.ok(ENEMIES.needle_ray.moves.some((m) => m.kind === 'attack' && m.hits >= 3), 'ray is multi-hit');
 assert.ok(ENEMIES.barnacle_brute.moves.some((m) => m.kind === 'buff' && !m.all), 'brute buffs itself');
@@ -358,13 +364,13 @@ for (let i = 0; i < 8; i++) {
   combat.hand = [{ uid: 501, id: 'ember_lash', upgraded: false }];
   combat.energy = 3;
   const hpBefore = brute.hp;
-  playCard(run, 0, 0); // shatter breaks 12 block, 5 dmg lands, +3 burn (5->8)
+  playCard(run, 0, 0); // shatter breaks 12 block, 5+2 Gloam dmg lands, +3 burn (5->8)
   assert.equal(brute.block, 0, 'shatter broke all block');
-  assert.equal(brute.hp, hpBefore - 5, 'damage landed after shatter');
+  assert.equal(brute.hp, hpBefore - 7, 'damage landed after shatter (Gloam +2)');
   assert.equal(brute.statuses.burn, 8, 'ember lash added burn');
   assert.equal(brute.statuses.shatter, 0, 'shatter consumed');
   endTurn(run); // burn ticks 8 (block 0 after melt), burn ->7, then defend
-  assert.ok(brute.hp <= hpBefore - 5 - 8, 'burn ticked for its stacks');
+  assert.ok(brute.hp <= hpBefore - 7 - 8, 'burn ticked for its stacks');
   assert.equal(brute.statuses.burn, 7, 'burn faded by 1');
 }
 
@@ -444,6 +450,196 @@ for (let i = 0; i < 8; i++) {
   assert.ok(sum.score > 0 && ['S', 'A', 'B', 'C', 'D'].includes(sum.grade), 'summary has score+grade');
   assert.ok(runA.replay.length >= 2, 'replay recorded actions');
   console.log('v3 replay/summary ok:', codeA, JSON.stringify(sum));
+}
+
+// ---- v4: Eclipse tides, forecast, 3 acts + endless -------------------------
+
+// Eclipse rotates every 3 turns; Gloam +2 attacks, Umbra +3 skill Block
+// and 3/stack Burn melt, Corona +2 ticks. Shifts pay relic/power rewards.
+{
+  const { run, combat } = freshCombat('v4-eclipse');
+  assert.equal(eclipsePhase(combat).index, 0, 'turn 1 is Gloam Tide');
+  assert.equal(eclipsePhase(combat).turnsLeft, 3, 'Gloam lasts 3 turns');
+  const e = makeEnemy('reefback_crab', run.rng, 8);
+  e.hp = 60; e.intent = { kind: 'defend', block: 6, label: 'Shell Up' };
+  combat.enemies = [e];
+  combat.hand = [{ uid: 801, id: 'gloam_strike', upgraded: false }, { uid: 802, id: 'tide_turn', upgraded: false }, { uid: 803, id: 'umbral_guard', upgraded: false }];
+  combat.energy = 5;
+  playCard(run, 0, 0); // Gloam Strike in Gloam: 6+4=10
+  assert.equal(e.hp, 50, 'gloam strike surges in Gloam (6+4)');
+  playCard(run, 0, null); // Turn the Tide -> Umbra, draw 1
+  assert.equal(eclipsePhase(combat).index, 1, 'tide_turn shifted to Umbra');
+  assert.ok(run.stats.eclipseShifts >= 1, 'shift counted');
+  combat.playerBlock = 0;
+  playCard(run, 0, null); // Umbral Guard in Umbra: 6+3 surge +3 Umbra skill bonus
+  assert.equal(combat.playerBlock, 12, 'umbral guard: 6+3+3 in Umbra');
+  // Umbra Burn melt: 5 Burn melts 15 Block (3/stack), tick 5 (no Corona yet)
+  const brute = makeEnemy('barnacle_brute', run.rng, 8);
+  brute.hp = 60; brute.block = 20; brute.statuses.burn = 5;
+  brute.intent = { kind: 'defend', block: 6, label: 'Root Down' };
+  combat.enemies = [brute];
+  const meltEvents = endTurn(run);
+  assert.equal(brute.hp, 55, 'burn ticked 5 in Umbra');
+  assert.ok(meltEvents.some((e) => e.t === 'burnMelt' && e.amount === 15), 'umbra melts 3/stack (5 burn = 15)');
+  assert.equal(brute.block, 6, 'block fades at enemy turn, then defend +6');
+  // Corona tick +2 (turn 7+): set turn 7 with a fresh burn
+  const run2 = createRun('v4-corona', 'diver');
+  run2.floor = 8;
+  const c2 = startCombat(run2, 'battle');
+  c2.turn = 7; c2.lastEclipseIndex = 2;
+  const victim = makeEnemy('reefback_crab', run2.rng, 8);
+  victim.hp = 40; victim.statuses.burn = 4; victim.statuses.toxin = 3;
+  victim.intent = { kind: 'defend', block: 6, label: 'Shell Up' };
+  c2.enemies = [victim];
+  endTurn(run2); // burn 4+2=6, toxin 3+2=5
+  assert.equal(victim.hp, 29, 'corona ticks: burn 6 + toxin 5');
+  assert.equal(eclipsePhase(c2).index, 2, 'turn 8 still Corona');
+  console.log('v4 eclipse ok:', ECLIPSE_PHASES.map((p) => p.name).join(' -> '));
+}
+
+// Forecast: Block, Shatter break, Might/Weak/Vulnerable, tick deaths, charge.
+{
+  const { run, combat } = freshCombat('v4-forecast');
+  combat.turn = 8; combat.lastEclipseIndex = 2; // Corona
+  const ray = makeEnemy('gloam_ray', run.rng, 9);
+  ray.hp = 6; ray.statuses.burn = 5; // tick 7 in Corona -> dies before acting
+  ray.intent = { kind: 'attack', dmg: 4, hits: 3, label: 'Gloam Barbs' };
+  const golem = makeEnemy('forge_golem', run.rng, 9);
+  golem.hp = 50; golem.statuses.might = 2;
+  golem.intent = { kind: 'attack', dmg: 13, hits: 1, label: 'Forge Hammer' };
+  const warden = makeEnemy('eclipse_warden', run.rng, 9);
+  warden.hp = 80;
+  warden.intent = { kind: 'charge', label: 'Raising the Eclipse...', then: { kind: 'attack', dmg: 28, hits: 1, label: 'Eclipse Slam' } };
+  combat.enemies = [ray, golem, warden];
+  combat.playerBlock = 9;
+  combat.statuses.shatter = 1;
+  combat.statuses.burn = 2;
+  run.hp = 60;
+  const fc = forecastDamage(run, combat);
+  assert.equal(fc.perEnemy[0].diesToTick, true, 'ray dies to corona burn tick');
+  assert.equal(fc.perEnemy[0].damage, 0, 'dead-to-tick enemy deals 0');
+  assert.equal(fc.perEnemy[1].damage, 15, 'golem 13+2 might through shattered block');
+  assert.equal(fc.perEnemy[1].blocked, 9, 'shatter break counts block as blocked');
+  assert.equal(fc.shatterBreaks, 1, 'one shatter break forecast');
+  assert.equal(fc.perEnemy[2].damage, 0, 'charge deals 0 this phase');
+  assert.equal(fc.perEnemy[2].chargeNext, 28, 'charge forecasts next-turn hit');
+  assert.equal(fc.playerTick, 4, 'player burn 2 ticks 4 in next-turn Corona');
+  assert.equal(fc.total, 19, 'forecast total = 15 + 4');
+  assert.equal(fc.lethal, false, 'not lethal at 60 HP');
+  // The forecast must match reality: play the enemy phase and compare HP.
+  combat.hand = [];
+  const hpBefore = run.hp;
+  endTurn(run);
+  assert.equal(hpBefore - run.hp, fc.total, 'actual HP loss equals forecast total');
+  assert.ok(!ray.alive, 'ray really died to its tick');
+  console.log('v4 forecast ok:', JSON.stringify({ total: fc.total, perEnemy: fc.perEnemy.map((p) => p.damage) }));
+}
+
+// Forecast cards + new potions/relics.
+{
+  const { run, combat } = freshCombat('v4-fc-cards');
+  const golem = makeEnemy('forge_golem', run.rng, 9);
+  golem.hp = 60; golem.intent = { kind: 'attack', dmg: 16, hits: 1, label: 'Forge Hammer' };
+  combat.enemies = [golem];
+  combat.playerBlock = 0;
+  combat.hand = [{ uid: 901, id: 'forecast_wall', upgraded: false }, { uid: 902, id: 'cinder_break', upgraded: false }];
+  combat.energy = 5;
+  playCard(run, 0, null); // forecast 16 -> block min(12,16)+3 = 15 (Gloam: no skill bonus)
+  assert.equal(combat.playerBlock, 15, 'forecast wall: capped forecast + 3');
+  golem.statuses.burn = 4; golem.statuses.shatter = 1; golem.block = 10;
+  const hp = golem.hp;
+  playCard(run, 0, 0); // cinder break: 7+2 gloam +3*4 burn +5 shattered = 26, shatter breaks block
+  assert.equal(golem.hp, hp - 26, 'cinder break scales with burn + shatter');
+  assert.equal(golem.block, 0, 'shatter broke golem block');
+  gainPotion(run, 'forecast_tonic'); gainPotion(run, 'eclipse_draught'); gainPotion(run, 'corona_flask');
+  combat.playerBlock = 0;
+  usePotion(run, run.potions.indexOf('forecast_tonic'));
+  assert.equal(combat.playerBlock, 16, 'forecast tonic blocks the full forecast');
+  const shiftsBefore = run.stats.eclipseShifts;
+  usePotion(run, run.potions.indexOf('eclipse_draught'));
+  assert.equal(run.stats.eclipseShifts, shiftsBefore + 1, 'eclipse draught shifts');
+  usePotion(run, run.potions.indexOf('corona_flask'));
+  assert.ok(golem.statuses.burn >= 4 && golem.statuses.toxin >= 2, 'corona flask applies burn+toxin');
+  // Shatter Prism + Corona Crown + Forecast Compass
+  const run3 = createRun('v4-relics', 'diver');
+  gainRelic(run3, 'shatter_prism'); gainRelic(run3, 'corona_crown'); gainRelic(run3, 'forecast_compass'); gainRelic(run3, 'eclipse_prism');
+  run3.floor = 9;
+  const c3 = startCombat(run3, 'battle');
+  const target = makeEnemy('prism_crab', run3.rng, 9);
+  target.hp = 50; target.block = 10; target.statuses.shatter = 1; target.statuses.burn = 3;
+  target.intent = { kind: 'attack', dmg: 20, hits: 1, label: 'Refracted Claw' };
+  target.pendingMove = { kind: 'attack', dmg: 20, hits: 1, label: 'Refracted Claw' };
+  c3.enemies = [target];
+  c3.hand = [{ uid: 903, id: 'ember_lash', upgraded: false }];
+  c3.energy = 3; c3.turn = 1; c3.lastEclipseIndex = 0;
+  playCard(run3, 0, 0); // 5+2 gloam +3 prism = 10 after shatter break
+  assert.equal(target.hp, 40, 'shatter prism adds 3 on break');
+  endTurn(run3); // burn tick 6+2 crown = 8 (turn 1, no corona); compass blocks next turn
+  assert.equal(target.hp, 32, 'corona crown: burn tick +2');
+  assert.equal(c3.playerBlock, 6, 'forecast compass: half of forecast 20, capped 6');
+  console.log('v4 forecast cards/relics ok');
+}
+
+// 3 acts: act-boss gates, phase 2, rewards continue the run; endless loops.
+{
+  assert.equal(ACTS.length, 3, 'three acts');
+  assert.equal(actForFloor(5).act, 1, 'floor 5 is Act I');
+  assert.equal(actForFloor(6).act, 2, 'floor 6 is Act II');
+  assert.equal(actForFloor(15).act, 3, 'floor 15 is Act III');
+  const run = createRun('v4-acts', 'diver');
+  const actBossFloors = run.map.floors.filter((row) => row.some((n) => n.type === 'actboss')).map((row) => row[0].floor);
+  assert.deepEqual(actBossFloors, [5, 10], 'act bosses gate floors 5 and 10');
+  assert.ok(run.map.floors[4].length === 1 && run.map.floors[9].length === 1, 'act-boss floors are single gates');
+  // Act I boss fight: phase 2 at half HP, rewards pay relic+draft+heal, run continues.
+  run.floor = 5;
+  const combat = startCombat(run, 'actboss');
+  assert.equal(combat.enemies[0].id, 'reef_leviathan', 'act I boss is the Reef Leviathan');
+  const boss = combat.enemies[0];
+  boss.hp = Math.floor(boss.maxHp / 2) + 4;
+  combat.hand = [{ uid: 1001, id: 'tide_slam', upgraded: false }];
+  combat.energy = 3;
+  playCard(run, 0, 0);
+  assert.equal(boss.phase, 2, 'act boss enters phase 2 at half HP');
+  assert.ok(ENEMIES.reef_leviathan.enrageMoves.some((m) => m.label === boss.intent.label), 'act boss phase-2 intent from enrage table');
+  boss.hp = 2;
+  combat.hand = [{ uid: 1002, id: 'tide_slam', upgraded: false }];
+  combat.energy = 3;
+  run.hp = 30;
+  playCard(run, 0, 0);
+  assert.ok(combat.won, 'act boss defeated');
+  const rewards = combatRewards(run);
+  assert.equal(rewards.actBoss, true, 'act-boss rewards flagged');
+  assert.ok(rewards.relic, 'act boss pays a relic');
+  assert.ok(rewards.cards.length >= 3, 'act boss pays a card draft');
+  assert.equal(run.screen, 'reward', 'run continues to reward, not victory');
+  assert.equal(run.victory, false, 'act boss is not the final victory');
+  assert.ok(run.hp > 30, 'act-boss victory heals 25%');
+  claimRewardCard(run, rewards.cards[0]);
+  assert.equal(run.screen, 'map', 'back to the map for Act II');
+  // Act II boss identity + endless after the crown.
+  run.floor = 10;
+  const c2 = startCombat(run, 'actboss');
+  assert.equal(c2.enemies[0].id, 'ink_sovereign', 'act II boss is the Ink Sovereign');
+  const runE = createRun('v4-endless', 'diver');
+  runE.victory = true; runE.over = true; runE.endlessAvailable = true; runE.hp = 20;
+  assert.equal(continueEndless(runE), true, 'endless continues after victory');
+  assert.equal(runE.loop, 1, 'endless loop 1');
+  assert.equal(runE.screen, 'map', 'endless returns to a fresh map');
+  assert.ok(runE.hp > 20, 'endless heals half');
+  assert.ok(reachableToBoss(runE.map), 'endless map reaches its boss');
+  const loopEnemy = makeEnemy('lantern_eel', runE.rng, 1, 0, 1);
+  const baseEnemy = makeEnemy('lantern_eel', createRun('v4-endless-base', 'diver').rng, 1, 0, 0);
+  assert.ok(loopEnemy.maxHp >= baseEnemy.maxHp, 'endless foes are hardier');
+  assert.equal(continueEndless(createRun('v4-noendless', 'diver')), false, 'no endless without victory');
+  console.log('v4 acts/endless ok');
+}
+
+// Balance sim: v4 bot win-rate band across 24 fresh seeds (reported, loose assert).
+{
+  let w = 0; const N = 24;
+  for (let i = 0; i < N; i++) { const r = botRun(`v4-bal-${i}`, i % 2 ? 'ink' : 'diver'); if (r.victory) w++; }
+  console.log(`v4 balance sim: bot wins ${w}/${N}`);
+  assert.ok(w >= 1 && w <= N - 2, 'v4 balance: winnable but not trivial');
 }
 
 // Balance sim: v3 bot win-rate band across 24 fresh seeds (reported, loose assert).
