@@ -1,4 +1,5 @@
-// The card pool for GLOOMCARDS. Cards are data: a list of ops the engine
+// The card pool for GLOOMCARDS (53 playable cards plus the Silt curse).
+// Cards are data: a list of ops the engine
 // interprets, so balance lives here and rules live in engine.js. Two heroes
 // share a common pool and each adds signature cards: Mara the Diver rides
 // Flow (alternating card types), Sef the Inkbound stacks Toxin and discards.
@@ -252,6 +253,38 @@ export const CARDS = {
     text: 'Gain 8 Block. Draw 2 cards. Gain 1 Energy. Exhaust.', exhaust: true, innate: true,
     fx: [['block', 8], ['draw', 2], ['energy', 1]],
     up: { text: 'Gain 11 Block. Draw 2 cards. Gain 1 Energy. Exhaust.', fx: [['block', 11], ['draw', 2], ['energy', 1]] },
+  },
+
+  // ---- deep pool (added for the resubmit push) ------------------------------
+  pressure_lance: {
+    name: 'Pressure Lance', hero: 'shared', rarity: 'uncommon', type: 'attack', cost: 1, target: 'enemy', icon: 'harpoon',
+    text: 'Deal 8 damage. If the enemy intends to attack, deal 4 more.', fx: [['dmgIntent', 8, 4]],
+    up: { text: 'Deal 11 damage. If the enemy intends to attack, deal 6 more.', fx: [['dmgIntent', 11, 6]] },
+  },
+  abyssal_guard: {
+    name: 'Abyssal Guard', hero: 'shared', rarity: 'uncommon', type: 'skill', cost: 1, target: 'self', icon: 'shield',
+    text: 'Gain 8 Block and 1 Artifact.', fx: [['block', 8], ['status', 'artifact', 1, 'self']],
+    up: { text: 'Gain 11 Block and 1 Artifact.', fx: [['block', 11], ['status', 'artifact', 1, 'self']] },
+  },
+  crown_shard: {
+    name: 'Crown Shard', hero: 'shared', rarity: 'rare', type: 'power', cost: 2, target: 'self', icon: 'crown',
+    text: 'Gain 1 Might and 1 Regen.', fx: [['status', 'might', 1, 'self'], ['status', 'regen', 1, 'self']],
+    up: { cost: 1, text: 'Gain 1 Might and 1 Regen.', fx: [['status', 'might', 1, 'self'], ['status', 'regen', 1, 'self']] },
+  },
+  current_rider: {
+    name: 'Current Rider', hero: 'diver', rarity: 'common', type: 'attack', cost: 1, target: 'enemy', icon: 'wave',
+    text: 'Deal 4 damage, plus 3 per Flow.', fx: [['dmgFlow', 4, 3]],
+    up: { text: 'Deal 6 damage, plus 3 per Flow.', fx: [['dmgFlow', 6, 3]] },
+  },
+  tidal_reversal: {
+    name: 'Tidal Reversal', hero: 'diver', rarity: 'rare', type: 'skill', cost: 1, target: 'self', icon: 'swirl',
+    text: 'Gain Block equal to 3 per Flow. Draw 2 cards.', fx: [['blockFlow', 3], ['draw', 2]],
+    up: { text: 'Gain Block equal to 4 per Flow. Draw 2 cards.', fx: [['blockFlow', 4], ['draw', 2]] },
+  },
+  ink_requiem: {
+    name: 'Ink Requiem', hero: 'ink', rarity: 'rare', type: 'attack', cost: 2, target: 'all', icon: 'ink',
+    text: 'Deal 7 damage to ALL enemies. Apply 2 Toxin to ALL.', fx: [['dmgAll', 7], ['status', 'toxin', 2, 'all']],
+    up: { text: 'Deal 10 damage to ALL enemies. Apply 3 Toxin to ALL.', fx: [['dmgAll', 10], ['status', 'toxin', 3, 'all']] },
   },
 
   // ---- curses (gained from events, never offered as rewards) ----------------

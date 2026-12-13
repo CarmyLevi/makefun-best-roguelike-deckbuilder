@@ -3,7 +3,7 @@
 // fanned hand, the branching map, and the screens between fights.
 
 import { CARDS, effectiveCard } from './cards.js';
-import { HEROES, RELICS, POTIONS } from './engine.js';
+import { HEROES, RELICS, POTIONS, effectiveCost, deckGrouped, SKIP_REWARD_GOLD } from './engine.js';
 import { intentText } from './enemies.js';
 import { NODE_TYPES, nodeById, availableNodes } from './mapgen.js';
 import { icon, creatureSvg, heroSvg, STATUS_META, POWER_META } from './art.js';
@@ -26,7 +26,8 @@ export function cardHtml(instance, opts = {}) {
   <div class="card rarity-${def.rarity} type-${def.type} ${opts.playable ? 'playable' : ''} ${opts.selected ? 'selected' : ''} ${opts.small ? 'small' : ''}"
        data-uid="${instance.uid}" ${opts.index != null ? `data-index="${opts.index}"` : ''} role="button" tabindex="0"
        aria-label="${esc(def.name)}: ${esc(def.text)}">
-    <div class="card-cost">${cost}</div>
+    <div class="card-cost ${opts.free ? 'free' : ''}">${opts.free ? '0' : cost}</div>
+    ${def.rarity === 'rare' || def.rarity === 'uncommon' ? `<div class="card-rarity">${def.rarity.toUpperCase()}</div>` : ''}
     <div class="card-name">${esc(def.name)}${instance.upgraded ? '<span class="upgraded">+</span>' : ''}</div>
     <div class="card-art" style="background: radial-gradient(circle at 50% 35%, hsl(${hue} 70% 45% / .85), hsl(${hue} 65% 18%))">${icon(def.icon, opts.small ? 30 : 44)}</div>
     <div class="card-type">${def.type}${def.rarity !== 'starter' && def.rarity !== 'curse' ? ` · ${def.rarity}` : ''}</div>
@@ -65,15 +66,17 @@ function intentHtml(enemy) {
 
 function enemyHtml(enemy, index, ui) {
   const targetable = ui.targeting != null && enemy.alive;
+  const cursor = targetable && ui.targetCursor === index;
+  const staged = ui.stagedFloaters?.[`enemy-${index}`];
   return `
-  <div class="enemy ${enemy.alive ? '' : 'dead'} ${enemy.boss ? 'boss' : ''} ${enemy.elite ? 'elite' : ''} ${targetable ? 'targetable' : ''}"
+  <div class="enemy ${enemy.alive ? '' : 'dead'} ${enemy.boss ? 'boss' : ''} ${enemy.elite ? 'elite' : ''} ${enemy.phase === 2 ? 'phase2' : ''} ${targetable ? 'targetable' : ''} ${cursor ? 'target-cursor' : ''}"
        data-enemy="${index}" role="${targetable ? 'button' : 'img'}" aria-label="${esc(enemy.name)}">
     ${enemy.alive ? intentHtml(enemy) : ''}
-    <div class="enemy-art">${creatureSvg(enemy.art, enemy.hue)}</div>
-    <div class="enemy-name">${esc(enemy.name)}${enemy.enraged ? ' <span class="enraged">ENRAGED</span>' : ''}</div>
+    <div class="enemy-art">${creatureSvg(enemy.art, enemy.hue, { phase2: enemy.phase === 2 })}</div>
+    <div class="enemy-name">${esc(enemy.name)}${enemy.phase === 2 ? ' <span class="enraged">PHASE 2</span>' : enemy.enraged ? ' <span class="enraged">ENRAGED</span>' : ''}</div>
     ${hpBar(enemy.hp, enemy.maxHp, enemy.block)}
     ${statusChips(enemy.statuses)}
-    <div class="floaters" data-floaters="enemy-${index}"></div>
+    <div class="floaters" data-floaters="enemy-${index}">${staged ? `<div class="floater staged ${staged.cls ?? ''}">${esc(staged.text)}</div>` : ''}</div>
   </div>`;
 }
 
@@ -108,11 +111,21 @@ function combatHtml(run, ui) {
   const hero = HEROES[run.heroId];
   const hand = combat.hand.map((card, i) => {
     const def = effectiveCard(card);
-    const playable = !combat.over && !combat.pending && def.type !== 'curse' && combat.energy >= (def.cost === 'X' ? 0 : def.cost);
+    const playable = !combat.over && !combat.pending && def.type !== 'curse' && combat.energy >= effectiveCost(run, combat, card);
+    const free = effectiveCost(run, combat, card) === 0 && def.cost !== 0 && def.cost !== 'X';
     const offset = i - (combat.hand.length - 1) / 2;
     const pendingPicked = combat.pending && ui.pendingSelection?.has(card.uid);
-    return `<div class="hand-slot" style="--rot:${offset * 4}deg; --lift:${Math.abs(offset) * 7}px">${cardHtml(card, { playable, index: i, selected: ui.selectedUid === card.uid || pendingPicked, keyHint: i < 9 ? String(i + 1) : '' })}</div>`;
+    return `<div class="hand-slot" style="--rot:${offset * 4}deg; --lift:${Math.abs(offset) * 7}px">${cardHtml(card, { playable, free, index: i, selected: ui.selectedUid === card.uid || pendingPicked, keyHint: i < 9 ? String(i + 1) : '' })}</div>`;
   }).join('');
+  const relicBar = run.relics.length
+    ? `<div class="relic-bar"><label>Relics</label>${run.relics.map((id) => `<span class="relic-chip" title="${esc(RELICS[id].name)}: ${esc(RELICS[id].text)}">${icon(RELICS[id].icon, 15)} ${esc(RELICS[id].name)}</span>`).join('')}</div>`
+    : '';
+  const potionBelt = `<div class="potion-belt"><label>Potions</label>${run.potions.map((id, i) => id
+    ? `<button class="belt-slot filled" data-potion="${i}" title="${esc(POTIONS[id].name)}: ${esc(POTIONS[id].text)} (click to use)">${icon(POTIONS[id].icon, 20)}<span>${esc(POTIONS[id].name)}</span></button>`
+    : `<span class="belt-slot empty" title="Empty potion slot">${icon('flask', 20)}<span>Empty</span></span>`).join('')}</div>`;
+  const phase2 = combat.enemies.some((e) => e.alive && e.phase === 2);
+  const phaseBanner = phase2 ? `<div class="phase-banner">${icon('crown', 18)} PHASE 2 — The crown cracks! The Monarch gains Might + Artifact and calls his court.</div>` : '';
+  const stagedPlayer = ui.stagedFloaters?.player;
   const powers = combat.powers.map((p) => `<span class="chip power" title="${esc(POWER_META[p.id]?.label ?? p.id)}">${icon(POWER_META[p.id]?.icon ?? 'lantern', 13)} ${esc(POWER_META[p.id]?.label ?? p.id)}${p.n > 1 ? ` ×${p.n}` : ''}</span>`).join('');
   const pending = combat.pending ? `
     <div class="pending-banner">Choose ${combat.pending.count} card${combat.pending.count > 1 ? 's' : ''} to ${combat.pending.kind === 'exhaust' ? 'exhaust' : 'discard'} — click cards in your hand, then confirm.
@@ -128,11 +141,13 @@ function combatHtml(run, ui) {
         ${hpBar(run.hp, run.maxHp, combat.playerBlock)}
         ${statusChips(combat.statuses)}
         ${powers ? `<div class="chips">${powers}</div>` : ''}
-        <div class="floaters" data-floaters="player"></div>
+        <div class="floaters" data-floaters="player">${stagedPlayer ? `<div class="floater staged ${stagedPlayer.cls ?? ''}">${esc(stagedPlayer.text)}</div>` : ''}</div>
       </div>
       <div class="versus">${icon('sword', 30)}</div>
       <div class="enemy-side">${combat.enemies.map((e, i) => enemyHtml(e, i, ui)).join('')}</div>
     </div>
+    ${phaseBanner}
+    <div class="combat-hud">${relicBar}${potionBelt}</div>
     ${pending}
     <div class="combat-bottom">
       <div class="pile draw-pile" title="Draw pile">${icon('compass', 20)}<span>${combat.drawPile.length}</span><label>Draw</label></div>
@@ -153,7 +168,7 @@ function combatHtml(run, ui) {
 function mapHtml(run, ui) {
   const available = new Set(availableNodes(run.map).map((n) => n.id));
   const W = 880;
-  const H = 556;
+  const H = 640;
   const pos = (node) => ({ x: 60 + node.x * (W - 120), y: H - 40 - ((node.floor - 1) / 14) * (H - 90) });
   let paths = '';
   for (const row of run.map.floors) {
@@ -168,6 +183,7 @@ function mapHtml(run, ui) {
     }
   }
   let nodes = '';
+  let currentLabel = '';
   for (const row of run.map.floors) {
     for (const node of row) {
       const p = pos(node);
@@ -176,18 +192,23 @@ function mapHtml(run, ui) {
       const isCurrent = node.id === run.map.currentId;
       nodes += `<g class="map-node type-${node.type} ${isAvailable ? 'available' : ''} ${isCurrent ? 'current' : ''} ${node.visited ? 'visited' : ''}"
         transform="translate(${p.x},${p.y})" ${isAvailable ? `data-node="${node.id}" role="button" tabindex="0"` : ''}>
-        <circle r="${node.type === 'boss' ? 26 : 19}"></circle>
-        <g transform="translate(-11,-11) scale(0.92)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${iconPathFor(node.type)}</svg></g>
+        <circle r="${node.type === 'boss' ? 22 : 15}"></circle>
+        <g transform="translate(-9,-9) scale(0.75)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${iconPathFor(node.type)}</svg></g>
         <title>Floor ${node.floor}: ${esc(meta.label)}</title>
       </g>`;
+      if (isCurrent) currentLabel = `<text class="you-are-here" x="${p.x}" y="${p.y - 24}">YOU ARE HERE</text>`;
     }
   }
+  nodes += currentLabel;
   return `
   <section class="map-screen">
     <h2>The Descent — Floor ${run.floor || 0} of 15</h2>
     <p class="map-hint">${ui.readonly ? 'Your road so far. The crown waits at the top.' : 'Choose your next room. Elites guard relics; rest sites heal or upgrade; the Monarch waits at the top.'}</p>
     <svg class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Run map">${paths}${nodes}</svg>
-    <div class="map-legend">${Object.entries(NODE_TYPES).map(([type, meta]) => `<span class="legend-item">${icon(meta.icon, 14)} ${esc(meta.label)}</span>`).join('')}</div>
+    <div class="map-legend">${Object.entries(NODE_TYPES).map(([type, meta]) => {
+      const count = run.map.floors.flat().filter((n) => n.type === type).length;
+      return `<span class="legend-item" title="${esc(meta.desc ?? '')}">${icon(meta.icon, 14)} ${esc(meta.label)}${count ? ` ×${count}` : ''}</span>`;
+    }).join('')}<span class="legend-item walked-key">— road taken</span><span class="legend-item next-key">— next rooms glow</span></div>
     ${ui.readonly ? '<button class="btn" data-action="close-overlay">Back</button>' : ''}
   </section>`;
 }
@@ -211,10 +232,14 @@ function rewardHtml(run, ui) {
   return `
   <section class="panel-screen">
     <h2>Victory!</h2>
-    <p class="reward-line">${icon('pearl', 16)} +${r.gold} Pearls${r.relic ? ` · Relic: <strong>${esc(RELICS[r.relic].name)}</strong> — ${esc(RELICS[r.relic].text)}` : ''}${r.potion ? ` · Potion: <strong>${esc(POTIONS[r.potion].name)}</strong>` : ''}</p>
-    <p>Choose a card to add to your deck, or skip:</p>
+    <p class="reward-line">${icon('pearl', 16)} +${r.gold} Pearls</p>
+    ${r.relic || r.potion ? `<div class="reward-extras">
+      ${r.relic ? `<span class="reward-extra relic-extra" title="${esc(RELICS[r.relic].text)}">${icon(RELICS[r.relic].icon, 20)} Relic: <strong>${esc(RELICS[r.relic].name)}</strong> — ${esc(RELICS[r.relic].text)}</span>` : ''}
+      ${r.potion ? `<span class="reward-extra potion-extra" title="${esc(POTIONS[r.potion].text)}">${icon(POTIONS[r.potion].icon, 20)} Potion: <strong>${esc(POTIONS[r.potion].name)}</strong> — ${esc(POTIONS[r.potion].text)}</span>` : ''}
+    </div>` : ''}
+    <p>Choose a card to add to your deck, or skip it for Pearls:</p>
     <div class="reward-cards">${r.cards.map((id, i) => `<div class="reward-card" data-reward="${id}" role="button" tabindex="0">${cardHtml({ uid: 1000 + i, id, upgraded: false }, {})}</div>`).join('') || cards}</div>
-    <button class="btn" data-action="skip-reward">Skip card</button>
+    <button class="btn" data-action="skip-reward">Skip card · +${SKIP_REWARD_GOLD} Pearls</button>
   </section>`;
 }
 
@@ -331,19 +356,35 @@ function titleHtml(ui) {
       <label class="seed-label">Seed <input class="seed-input" data-seed value="${esc(ui.seed)}" maxlength="24"></label>
       <button class="btn primary big" data-action="start-run">Begin the Descent</button>
       <button class="btn" data-action="daily">Daily Dive</button>
+      ${ui.ascensionUnlocked > 0 ? `<button class="btn" data-action="ascension" title="Ascension: enemies gain +15% HP per level, rewards +10%">Ascension ${ui.ascension}</button>` : ''}
       <button class="btn" data-action="help">How to Play</button>
     </div>
-    <p class="controls-hint">Mouse: click a card, then click a target. Keyboard: 1–9 play cards, E ends the turn, D views your deck, M the map.</p>
+    ${ui.best ? `<p class="best-line">Best descent: ${ui.best.victory ? 'the Crown claimed' : `Floor ${ui.best.floor}`} with ${esc(HEROES[ui.best.heroId]?.name ?? '')} (seed ${esc(ui.best.seed)})${ui.ascensionUnlocked > 0 ? ` · Ascension ${ui.ascensionUnlocked} unlocked` : ''}</p>` : ''}
+    <p class="controls-hint">Mouse: click a card, then click a target. Keyboard: 1–9 play cards, arrows choose a target, Enter confirms, E ends the turn, D views your deck, M the map.</p>
   </section>`;
 }
 
 function deckOverlayHtml(run) {
-  const sorted = run.deck.slice().sort((a, b) => CARDS[a.id].name.localeCompare(CARDS[b.id].name));
+  const groups = deckGrouped(run);
+  const titles = { attack: 'Attacks', skill: 'Skills', power: 'Powers', curse: 'Curses' };
+  const withPreview = ({ card, count }) => {
+    const def = CARDS[card.id];
+    const preview = !card.upgraded && def.up ? `<div class="upgrade-preview">Upgrade: ${esc(def.up.text)}</div>` : '';
+    return `<div class="deck-entry">${cardHtml(card, { small: true })}${count > 1 ? `<span class="deck-count">×${count}</span>` : ''}${preview}</div>`;
+  };
+  const sections = Object.entries(groups)
+    .filter(([, list]) => list.length)
+    .map(([type, list]) => `<h3 class="deck-group-title">${titles[type]} (${list.reduce((s, e) => s + e.count, 0)})</h3><div class="deck-grid">${list.map(withPreview).join('')}</div>`)
+    .join('');
+  const relicLine = run.relics.length
+    ? `<p class="deck-relics">${run.relics.map((id) => `<span class="relic-chip" title="${esc(RELICS[id].text)}">${icon(RELICS[id].icon, 14)} ${esc(RELICS[id].name)}</span>`).join('')}</p>`
+    : '';
   return `
   <div class="overlay">
     <div class="overlay-panel wide">
       <h2>Your Deck (${run.deck.length} cards)</h2>
-      <div class="deck-grid">${sorted.map((c) => cardHtml(c, { small: true })).join('')}</div>
+      ${relicLine}
+      ${sections}
       <button class="btn" data-action="close-overlay">Close (Esc)</button>
     </div>
   </div>`;

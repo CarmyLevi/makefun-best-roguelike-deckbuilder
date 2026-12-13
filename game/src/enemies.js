@@ -68,6 +68,32 @@ export const ENEMIES = {
       { kind: 'debuff', status: 'weak', n: 1, weight: 2, label: 'Curse' },
     ],
   },
+  needle_ray: {
+    name: 'Needle Ray', hp: [30, 38], art: 'ray', hue: 175,
+    moves: [
+      { kind: 'attack', dmg: 3, hits: 3, weight: 5, label: 'Needle Flurry' },
+      { kind: 'attack', dmg: 4, hits: 2, weight: 3, label: 'Twin Barbs' },
+      { kind: 'debuff', status: 'frail', n: 1, weight: 2, label: 'Raking Pass' },
+    ],
+  },
+  barnacle_brute: {
+    name: 'Barnacle Brute', hp: [52, 62], art: 'golem', hue: 95,
+    moves: [
+      { kind: 'buff', status: 'might', n: 2, weight: 3, label: 'Flex Barnacles' },
+      { kind: 'attack', dmg: 13, hits: 1, weight: 5, label: 'Wrecking Fist' },
+      { kind: 'buff', status: 'spines', n: 3, weight: 2, label: 'Grow Spines' },
+      { kind: 'defend', block: 12, weight: 2, label: 'Root Down' },
+    ],
+  },
+  choir_medusa: {
+    name: 'Choir Medusa', hp: [40, 48], art: 'medusa', hue: 315,
+    moves: [
+      { kind: 'summon', summon: 'glass_jelly', weight: 3, label: 'Sing the Brood Awake' },
+      { kind: 'debuff', status: 'weak', n: 2, weight: 3, label: 'Dirge of Weakness' },
+      { kind: 'buff', status: 'might', n: 1, all: true, weight: 2, label: 'Choir Crescendo' },
+      { kind: 'attack', dmg: 10, hits: 1, weight: 4, label: 'Bell Toll' },
+    ],
+  },
   hammerhead_warden: {
     name: 'Hammerhead Warden', hp: [92, 104], art: 'shark', hue: 200, elite: true,
     moves: [
@@ -107,6 +133,8 @@ export const ENEMIES = {
       { kind: 'attack', dmg: 15, hits: 1, weight: 4, label: 'Scepter Strike' },
       { kind: 'attack', dmg: 6, hits: 3, weight: 3, label: 'Royal Barrage' },
       { kind: 'buff', status: 'might', n: 1, weight: 2, label: 'Wrath of the Deep' },
+      { kind: 'debuff', status: 'vulnerable', n: 2, weight: 2, label: 'Decree of Ruin' },
+      { kind: 'summon', summon: 'drowned_acolyte', weight: 2, label: 'Summon the Court' },
       { kind: 'charge', weight: 3, label: 'Raising the Crown...', then: { kind: 'attack', dmg: 28, hits: 1, label: 'Crownfall' } },
     ],
   },
@@ -121,14 +149,18 @@ export const ENCOUNTERS = {
   ],
   mid: [
     ['lantern_angler'], ['veil_squid'], ['rift_moray'], ['drowned_acolyte'],
+    ['needle_ray'], ['choir_medusa'],
     ['reefback_crab', 'glass_jelly'], ['lantern_eel', 'lantern_eel'],
     ['spine_urchin', 'veil_squid'], ['drowned_acolyte', 'glass_jelly'],
+    ['needle_ray', 'glass_jelly'],
   ],
   late: [
     ['rift_moray', 'lantern_angler'], ['veil_squid', 'veil_squid'],
     ['drowned_acolyte', 'reefback_crab'], ['lantern_angler', 'spine_urchin'],
     ['glass_jelly', 'glass_jelly', 'lantern_eel'],
     ['rift_moray', 'drowned_acolyte'],
+    ['barnacle_brute'], ['barnacle_brute', 'needle_ray'],
+    ['choir_medusa', 'lantern_eel'], ['needle_ray', 'veil_squid', 'glass_jelly'],
   ],
   elite: [['hammerhead_warden'], ['broodmother'], ['gilded_mimic']],
   boss: [['drowned_monarch']],

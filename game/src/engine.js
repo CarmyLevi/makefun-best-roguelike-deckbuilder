@@ -36,6 +36,10 @@ export const RELICS = {
   phoenix_lamp: { name: 'Phoenix Lamp', icon: 'flame', text: 'The first time you would die, revive at half HP instead.' },
   crown_fragment: { name: 'Crown Fragment', icon: 'crown', text: 'Gain 1 extra Energy each turn.' },
   sharpened_hook: { name: 'Sharpened Hook', icon: 'hook', text: 'Start each combat with 1 Might.' },
+  dawn_lantern: { name: 'Dawn Lantern', icon: 'lantern', text: 'The first card you play each combat costs 0 Energy.' },
+  scavengers_hook: { name: 'Scavenger\'s Hook', icon: 'hook', text: 'Whenever an enemy dies, draw 1 card.' },
+  tidewall_charm: { name: 'Tidewall Charm', icon: 'wave', text: 'Once per combat, half your Block (rounded down) carries into your next turn instead of fading.' },
+  wide_belt: { name: 'Wide Potion Belt', icon: 'flask', text: 'Gain 1 extra potion slot (4 slots total).' },
 };
 
 export const POTIONS = {
@@ -47,6 +51,8 @@ export const POTIONS = {
   swift_current: { name: 'Swift Current', icon: 'wave', text: 'Draw 3 cards.', target: 'self' },
   fire_flask: { name: 'Fire Flask', icon: 'flame', text: 'Deal 15 damage to an enemy.', target: 'enemy' },
   regen_serum: { name: 'Regen Serum', icon: 'coral', text: 'Gain 3 Regen.', target: 'self' },
+  surge_flask: { name: 'Surge Flask', icon: 'swirl', text: 'Gain 2 Flow. Draw 1 card.', target: 'self' },
+  hex_vial: { name: 'Hex Vial', icon: 'eye', text: 'Apply 2 Vulnerable to ALL enemies.', target: 'all' },
 };
 
 export const EVENTS = [
@@ -111,11 +117,11 @@ function makeCardInstance(id) {
   return { uid: uidCounter++, id, upgraded: false };
 }
 
-export function createRun(seed, heroId = 'diver') {
+export function createRun(seed, heroId = 'diver', ascension = 0) {
   const rng = makeRng(seed);
   const hero = HEROES[heroId];
   const run = {
-    seed: String(seed), heroId, rng,
+    seed: String(seed), heroId, rng, ascension: Math.max(0, Math.min(3, ascension)),
     hp: hero.maxHp, maxHp: hero.maxHp, gold: 60,
     deck: STARTER_DECKS[heroId].map(makeCardInstance),
     relics: [], potions: [null, null, null],
@@ -142,6 +148,7 @@ export function gainRelic(run, id, events = []) {
   run.relics.push(id);
   if (id === 'pressure_suit') { run.maxHp += 10; run.hp += 10; }
   if (id === 'golden_pearl') { run.gold += 100; run.stats.goldEarned += 100; }
+  if (id === 'wide_belt') run.potions.push(null);
   events.push({ t: 'relic', id });
   log(run, `Gained relic: ${RELICS[id].name}`);
   return true;
@@ -169,13 +176,14 @@ function freshStatuses() {
   return { vulnerable: 0, weak: 0, toxin: 0, might: 0, spines: 0, regen: 0, frail: 0, artifact: 0 };
 }
 
-function makeEnemy(id, rng, floor) {
+export function makeEnemy(id, rng, floor, ascension = 0) {
   const def = ENEMIES[id];
-  const hp = rng.int(def.hp[0], def.hp[1]) + (floor > 10 && !def.boss ? 4 : 0);
+  // Ascension: each level makes the deep hardier (+15% HP) and richer.
+  const hp = Math.round((rng.int(def.hp[0], def.hp[1]) + (floor > 10 && !def.boss ? 4 : 0)) * (1 + 0.15 * ascension));
   const enemy = {
     id, name: def.name, art: def.art, hue: def.hue, elite: !!def.elite, boss: !!def.boss,
     hp, maxHp: hp, block: 0, statuses: freshStatuses(), intent: null,
-    lastMoves: [], enraged: false, alive: true,
+    lastMoves: [], enraged: false, phase: 1, alive: true,
   };
   enemy.intent = rollIntent(enemy, rng);
   return enemy;
@@ -213,11 +221,12 @@ export function startCombat(run, kind) {
   const ids = encounterFor(floor, run.rng, kind);
   const combat = {
     kind, turn: 0, energy: 0, maxEnergy: 3 + (hasRelic(run, 'crown_fragment') ? 1 : 0),
-    enemies: ids.map((id) => makeEnemy(id, run.rng, floor)),
+    enemies: ids.map((id) => makeEnemy(id, run.rng, floor, run.ascension)),
     drawPile: run.rng.shuffle(run.deck.map((c) => ({ ...c }))),
     hand: [], discardPile: [], exhaustPile: [],
     playerBlock: 0, statuses: freshStatuses(), powers: [],
     flow: 0, lastType: null, cardsPlayed: 0, firstAttackDone: false,
+    firstCardFreeUsed: false, tidewallUsed: false,
     pending: null, over: false, won: false, events: [],
   };
   // Innate cards are always in the opening hand: park them on top of the pile.
@@ -258,7 +267,16 @@ function drawCards(run, combat, n, events) {
 function startPlayerTurn(run, combat, events, first = false) {
   combat.turn++;
   run.stats.turns++;
-  combat.playerBlock = 0;
+  if (!first) {
+    // Tidewall Charm: once per combat, half the remaining Block carries over.
+    if (hasRelic(run, 'tidewall_charm') && !combat.tidewallUsed && combat.playerBlock > 0) {
+      combat.playerBlock = Math.floor(combat.playerBlock / 2);
+      combat.tidewallUsed = true;
+      events.push({ t: 'tidewall', total: combat.playerBlock });
+    } else {
+      combat.playerBlock = 0;
+    }
+  }
   combat.cardsPlayed = 0;
   combat.lastType = null;
   combat.firstAttackDone = false;
@@ -352,12 +370,24 @@ function damageEnemy(run, combat, enemy, base, events, opts = {}) {
     events.push({ t: 'death', who: enemy.name, index: combat.enemies.indexOf(enemy) });
     log(run, `${enemy.name} destroyed.`);
     checkCombatEnd(run, combat, events);
+    // Scavenger's Hook: a kill feeds the hand (only while the fight goes on).
+    if (!combat.over && hasRelic(run, 'scavengers_hook')) drawCards(run, combat, 1, events);
   } else if (enemy.boss && !enemy.enraged && enemy.hp <= enemy.maxHp / 2) {
+    // Phase 2: the crown cracks. The Monarch gains Might and Artifact,
+    // calls a courtier to his side, and switches to the enrage move table
+    // (Decree of Ruin, Summon the Court, a heavier Crownfall).
     enemy.enraged = true;
+    enemy.phase = 2;
     enemy.statuses.might += 2;
+    enemy.statuses.artifact += 2;
+    if (combat.enemies.filter((e) => e.alive).length < 3) {
+      const courtier = makeEnemy('drowned_acolyte', run.rng, run.floor, run.ascension);
+      combat.enemies.push(courtier);
+      events.push({ t: 'summon', who: courtier.name, index: combat.enemies.length - 1 });
+    }
     enemy.intent = rollIntent(enemy, run.rng);
-    events.push({ t: 'enrage', who: enemy.name });
-    log(run, 'The Drowned Monarch rises in wrath!');
+    events.push({ t: 'enrage', who: enemy.name, phase: 2 });
+    log(run, 'The crown cracks — the Drowned Monarch enters Phase 2!');
   }
   return amount;
 }
@@ -502,12 +532,19 @@ function applyFx(run, combat, card, fxList, targetIndex, events, ctx) {
   }
 }
 
+/** Energy this card would actually cost right now (Dawn Lantern makes the
+ * first card of each combat free; an X card then counts as X = 3). */
+export function effectiveCost(run, combat, instance) {
+  const def = effectiveCard(instance);
+  if (hasRelic(run, 'dawn_lantern') && combat && !combat.firstCardFreeUsed) return 0;
+  return def.cost === 'X' ? 0 : def.cost;
+}
+
 export function canPlay(run, combat, instance) {
   const def = effectiveCard(instance);
   if (combat.over || combat.pending) return false;
   if (def.type === 'curse') return false;
-  const cost = def.cost === 'X' ? 0 : def.cost;
-  return combat.energy >= cost;
+  return combat.energy >= effectiveCost(run, combat, instance);
 }
 
 export function playCard(run, handIndex, targetIndex = null) {
@@ -517,7 +554,12 @@ export function playCard(run, handIndex, targetIndex = null) {
   if (!instance || !canPlay(run, combat, instance)) return events;
   const def = effectiveCard(instance);
   const ctx = { cardsPlayedBefore: combat.cardsPlayed, xValue: 0 };
-  if (def.cost === 'X') { ctx.xValue = combat.energy; combat.energy = 0; }
+  const freeFirst = hasRelic(run, 'dawn_lantern') && !combat.firstCardFreeUsed;
+  if (freeFirst) {
+    combat.firstCardFreeUsed = true;
+    events.push({ t: 'freeFirst', cardId: instance.id });
+    if (def.cost === 'X') ctx.xValue = 3;
+  } else if (def.cost === 'X') { ctx.xValue = combat.energy; combat.energy = 0; }
   else combat.energy -= def.cost;
   combat.hand.splice(handIndex, 1);
   events.push({ t: 'play', cardId: instance.id, uid: instance.uid, type: def.type });
@@ -591,6 +633,8 @@ export function usePotion(run, slot, targetIndex = null) {
       break;
     }
     case 'regen_serum': applyStatus(run, combat, 'player', 'regen', 3, events); break;
+    case 'surge_flask': gainFlow(run, combat, 2, events); drawCards(run, combat, 1, events); break;
+    case 'hex_vial': for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'vulnerable', 2, events); break;
     default: break;
   }
   combat.events.push(...events);
@@ -654,7 +698,7 @@ export function endTurn(run) {
         break;
       case 'summon':
         if (aliveEnemies(combat).length < 4) {
-          const summoned = makeEnemy(move.summon, run.rng, run.floor);
+          const summoned = makeEnemy(move.summon, run.rng, run.floor, run.ascension);
           combat.enemies.push(summoned);
           events.push({ t: 'summon', who: summoned.name, index: combat.enemies.length - 1 });
         }
@@ -694,6 +738,7 @@ export function combatRewards(run) {
   const elite = combat.kind === 'elite';
   const boss = combat.kind === 'boss';
   let gold = boss ? 150 : elite ? run.rng.int(35, 55) : run.rng.int(14, 26) + run.floor;
+  gold = Math.round(gold * (1 + 0.1 * run.ascension));
   if (hasRelic(run, 'pearl_purse')) gold = Math.round(gold * 1.25);
   run.gold += gold;
   run.stats.goldEarned += gold;
@@ -706,10 +751,17 @@ export function combatRewards(run) {
   return rewards;
 }
 
+export const SKIP_REWARD_GOLD = 15;
+
 export function claimRewardCard(run, cardId) {
   if (cardId) {
     run.deck.push(makeCardInstance(cardId));
     log(run, `Added ${CARDS[cardId].name} to the deck.`);
+  } else if (run.rewards) {
+    // Skipping the card draft pays out in Pearls instead.
+    run.gold += SKIP_REWARD_GOLD;
+    run.stats.goldEarned += SKIP_REWARD_GOLD;
+    log(run, `Skipped the card draft for ${SKIP_REWARD_GOLD} Pearls.`);
   }
   if (run.rewards?.relic) gainRelic(run, run.rewards.relic);
   if (run.rewards?.potion) gainPotion(run, run.rewards.potion);
@@ -882,6 +934,27 @@ export function enterNode(run, nodeId) {
 export function leaveTreasure(run) {
   run.treasure = null;
   run.screen = 'map';
+}
+
+/** The deck grouped for the deck viewer: attacks, skills, powers, curses,
+ * each group sorted by rarity then name, with per-card counts. */
+export function deckGrouped(run) {
+  const groups = { attack: [], skill: [], power: [], curse: [] };
+  const byKey = new Map();
+  for (const card of run.deck) {
+    const key = card.id + (card.upgraded ? '+' : '');
+    if (!byKey.has(key)) byKey.set(key, { card, count: 0 });
+    byKey.get(key).count++;
+  }
+  const rarityRank = { rare: 0, uncommon: 1, common: 2, starter: 3, curse: 4 };
+  for (const { card, count } of byKey.values()) {
+    const def = effectiveCard(card);
+    (groups[def.type] ?? groups.skill).push({ card, count, def });
+  }
+  for (const list of Object.values(groups)) {
+    list.sort((a, b) => (rarityRank[a.def.rarity] - rarityRank[b.def.rarity]) || a.def.name.localeCompare(b.def.name));
+  }
+  return groups;
 }
 
 export function deckSummary(run) {

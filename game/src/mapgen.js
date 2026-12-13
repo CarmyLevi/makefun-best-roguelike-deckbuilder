@@ -5,13 +5,13 @@
 export const FLOORS = 15;
 
 export const NODE_TYPES = {
-  battle: { label: 'Battle', icon: 'sword' },
-  elite: { label: 'Elite', icon: 'skull' },
-  event: { label: '? Event', icon: 'question' },
-  shop: { label: 'Shop', icon: 'pearl' },
-  rest: { label: 'Rest Site', icon: 'flame' },
-  treasure: { label: 'Treasure', icon: 'chest' },
-  boss: { label: 'The Drowned Monarch', icon: 'crown' },
+  battle: { label: 'Battle', icon: 'sword', desc: 'Fight for Pearls and a card draft' },
+  elite: { label: 'Elite', icon: 'skull', desc: 'Hard fight, drops a Relic' },
+  event: { label: '? Event', icon: 'question', desc: 'A story choice with real outcomes' },
+  shop: { label: 'Shop', icon: 'pearl', desc: 'Buy cards, Relics, potions; remove a card' },
+  rest: { label: 'Rest Site', icon: 'flame', desc: 'Heal, upgrade a card, or gain Max HP' },
+  treasure: { label: 'Treasure', icon: 'chest', desc: 'Free Pearls and a Relic' },
+  boss: { label: 'The Drowned Monarch', icon: 'crown', desc: 'The two-phase final boss' },
 };
 
 function nodeTypeFor(floor, rng) {
@@ -48,6 +48,19 @@ export function generateMap(rng) {
     }
     floors.push(row);
   }
+  // Variety guarantee: every descent offers at least one shop, one event and
+  // one elite, so the branching choice is never all battles. Convert the
+  // first battle node on an eligible floor (seeded order) when one is missing.
+  const allNodes = floors.flat();
+  const ensureType = (type, minFloor) => {
+    if (allNodes.some((n) => n.type === type)) return;
+    const candidates = rng.shuffle(allNodes.filter((n) => n.type === 'battle' && n.floor >= minFloor && n.floor < FLOORS - 1));
+    if (candidates.length) candidates[0].type = type;
+  };
+  ensureType('shop', 3);
+  ensureType('event', 2);
+  ensureType('elite', 5);
+  ensureType('rest', 4);
   // Edges: each node links to the nearest node(s) above; then any node above
   // left without a parent adopts the nearest node below, keeping the whole
   // map connected from floor 1 to the boss.

@@ -5,7 +5,7 @@
 import {
   createRun, enterNode, playCard, endTurn, resolvePending, usePotion,
   combatRewards, claimRewardCard, shopBuy, shopRemoveCard, leaveShop,
-  restAction, eventChoice, leaveTreasure, gainRelic, gainPotion, startCombat, HEROES,
+  restAction, eventChoice, leaveTreasure, gainRelic, gainPotion, startCombat, makeEnemy, effectiveCost, HEROES,
 } from './engine.js';
 import { effectiveCard } from './cards.js';
 import { availableNodes } from './mapgen.js';
@@ -18,11 +18,35 @@ const params = new URLSearchParams(location.search);
 const shotMode = params.get('shot');
 const shotSeed = params.get('seed') ?? '7';
 
+// Meta-progression kept between visits: the best descent so far, and the
+// Ascension levels a victory unlocks (hardier enemies, richer rewards).
+function loadMeta() {
+  try {
+    return JSON.parse(localStorage.getItem('gloomcards-meta') ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+function saveMeta(patch) {
+  try {
+    localStorage.setItem('gloomcards-meta', JSON.stringify({ ...loadMeta(), ...patch }));
+  } catch {
+    // storage unavailable (private mode): the game still plays
+  }
+}
+
+const meta = loadMeta();
+
 const state = {
   run: null,
   ui: {
     heroId: 'diver',
     seed: `dive-${Math.floor(Math.random() * 9000 + 1000)}`,
+    best: meta.best ?? null,
+    ascensionUnlocked: meta.ascensionUnlocked ?? 0,
+    ascension: 0,
+    targetCursor: 0,
     muted: false,
     overlay: null,
     message: null,
@@ -58,15 +82,29 @@ function toast(text) {
   state.ui.message = text;
 }
 
+function recordRunEnd(run) {
+  const best = state.ui.best;
+  if (!best || run.floor > best.floor || (run.victory && !best.victory)) {
+    state.ui.best = { floor: run.floor, victory: run.victory, heroId: run.heroId, seed: run.seed };
+    saveMeta({ best: state.ui.best });
+  }
+  if (run.victory && run.ascension >= state.ui.ascensionUnlocked && state.ui.ascensionUnlocked < 3) {
+    state.ui.ascensionUnlocked = run.ascension + 1;
+    saveMeta({ ascensionUnlocked: state.ui.ascensionUnlocked });
+  }
+}
+
 function afterCombatCheck(events) {
   const run = state.run;
   if (!run?.combat?.over) return false;
   if (run.combat.won) {
     setTimeout(() => {
       combatRewards(run);
+      if (run.victory) recordRunEnd(run);
       render();
     }, 1000);
   } else {
+    recordRunEnd(run);
     setTimeout(() => render(), 1200);
   }
   return true;
@@ -104,13 +142,14 @@ function handleCardClick(index) {
   }
   const def = effectiveCard(card);
   if (def.type === 'curse') { toast('Silt is unplayable. It exhausts at the end of your turn.'); render(); return; }
-  if (combat.energy < (def.cost === 'X' ? 0 : def.cost)) { toast('Not enough Energy.'); sfx.blocked(); render(); return; }
+  if (combat.energy < effectiveCost(run, combat, card)) { toast('Not enough Energy.'); sfx.blocked(); render(); return; }
   if (cardNeedsTarget(card)) {
     if (state.ui.selectedUid === card.uid) {
-      doPlayCard(index, firstAliveEnemyIndex());
+      doPlayCard(index, state.ui.targetCursor);
     } else {
       state.ui.selectedUid = card.uid;
       state.ui.targeting = index;
+      state.ui.targetCursor = firstAliveEnemyIndex();
       sfx.click();
       render();
     }
@@ -120,7 +159,7 @@ function handleCardClick(index) {
 }
 
 function startRun(heroId, seed) {
-  state.run = createRun(seed, heroId);
+  state.run = createRun(seed, heroId, state.ui.ascension);
   state.ui.overlay = null;
   state.ui.selectedUid = null;
   state.ui.targeting = null;
@@ -139,6 +178,11 @@ const actions = {
     unlockAudio();
     startMusic();
     startRun(state.ui.heroId, dailySeed());
+  },
+  ascension: () => {
+    state.ui.ascension = (state.ui.ascension + 1) % (state.ui.ascensionUnlocked + 1);
+    sfx.click();
+    render();
   },
   'new-run': () => {
     state.run = null;
@@ -326,6 +370,24 @@ document.addEventListener('keydown', (event) => {
     actions['end-turn']();
     return;
   }
+  // While a card waits for a target: arrows move the target cursor, Enter fires.
+  if (state.ui.targeting != null && state.run.combat) {
+    const alive = state.run.combat.enemies.map((e, i) => (e.alive ? i : -1)).filter((i) => i !== -1);
+    if (key === 'arrowright' || key === 'arrowleft') {
+      event.preventDefault();
+      const pos = alive.indexOf(state.ui.targetCursor);
+      const step = key === 'arrowright' ? 1 : -1;
+      state.ui.targetCursor = alive[(pos + step + alive.length) % alive.length];
+      sfx.click();
+      render();
+      return;
+    }
+    if (key === 'enter') {
+      event.preventDefault();
+      doPlayCard(state.ui.targeting, state.ui.targetCursor);
+      return;
+    }
+  }
   const num = Number(key);
   if (num >= 1 && num <= 9) handleCardClick(num - 1);
 });
@@ -417,12 +479,18 @@ function stageShot(mode, seed) {
       run.map.currentId = current.id;
     }
     run.hp = 54;
-    run.gold = 132;
+    run.gold = 176;
     gainRelic(run, 'brass_lantern');
     gainRelic(run, 'tide_charm');
+    gainRelic(run, 'dawn_lantern');
+    gainRelic(run, 'wide_belt');
+    gainPotion(run, 'healing_draught');
+    gainPotion(run, 'block_brew');
     addCard('cross_current', true);
     addCard('whirlpool');
     addCard('brace');
+    addCard('current_rider');
+    addCard('abyssal_guard');
     run.screen = 'map';
     render();
     return;
@@ -430,11 +498,14 @@ function stageShot(mode, seed) {
   if (mode === 'reward') {
     addCard('cross_current', true);
     addCard('whirlpool');
+    addCard('current_rider');
     gainRelic(run, 'brass_lantern');
+    gainRelic(run, 'scavengers_hook');
+    gainPotion(run, 'energy_tonic');
     run.floor = 7;
     run.hp = 49;
     run.gold = 148;
-    run.rewards = { gold: 38, cards: ['maelstrom', 'undertow', 'echo_chamber'], relic: 'tide_charm', potion: 'toxin_bomb', boss: false };
+    run.rewards = { gold: 42, cards: ['current_rider', 'whirlpool', 'maelstrom'], relic: 'dawn_lantern', potion: 'surge_flask', boss: false };
     run.screen = 'reward';
     render();
     return;
@@ -445,36 +516,88 @@ function stageShot(mode, seed) {
   addCard('riptide');
   addCard('brace');
   addCard('perfect_dive');
+  addCard('tidal_reversal');
+  addCard('abyssal_guard');
+  addCard('current_rider');
   gainRelic(run, 'brass_lantern');
   gainRelic(run, 'tide_charm');
   gainRelic(run, 'barnacle_armor');
+  gainRelic(run, 'dawn_lantern');
+  gainRelic(run, 'scavengers_hook');
+  gainRelic(run, 'wide_belt');
   gainPotion(run, 'healing_draught');
-  gainPotion(run, 'toxin_bomb');
-  run.floor = mode === 'boss' ? 15 : 6;
+  gainPotion(run, 'energy_tonic');
+  gainPotion(run, 'block_brew');
+  gainPotion(run, 'hex_vial');
+  run.floor = mode === 'boss' ? 15 : 8;
   const kind = mode === 'boss' ? 'boss' : 'battle';
   const combat = startCombat(run, kind);
-  combat.turn = 3;
-  combat.flow = 2;
-  combat.energy = 3;
-  combat.playerBlock = 9;
-  run.hp = mode === 'boss' ? 38 : 51;
+  combat.firstCardFreeUsed = true; // the Dawn Lantern free card was already spent
+  combat.powers.push({ id: 'glow', n: 2 }, { id: 'tidecaller', n: 1 });
+  combat.statuses.might = 1;
   if (mode === 'boss') {
+    combat.turn = 5;
+    combat.flow = 4;
+    combat.energy = 2;
+    combat.playerBlock = 8;
+    run.hp = 34;
     const boss = combat.enemies[0];
-    boss.hp = 96;
+    boss.hp = 88;
     boss.enraged = true;
+    boss.phase = 2;
+    boss.statuses.might = 3;
+    boss.statuses.artifact = 2;
     boss.statuses.vulnerable = 2;
     boss.statuses.toxin = 6;
     boss.intent = { kind: 'charge', label: 'Raising the Crown...', then: { kind: 'attack', dmg: 28, hits: 1, label: 'Crownfall' } };
     boss.pendingMove = boss.intent.then;
+    const acolyte = makeEnemy('drowned_acolyte', run.rng, 15);
+    acolyte.hp = 24;
+    acolyte.intent = { kind: 'buff', status: 'might', n: 1, all: true, label: 'Chant' };
+    combat.enemies.push(acolyte);
+    state.ui.stagedFloaters = {
+      'enemy-0': { text: '-26', cls: 'big' },
+      player: { text: 'Block 8', cls: 'blocknum' },
+    };
+    run.log.push('The crown cracks — the Drowned Monarch enters Phase 2!');
+    run.log.push('Crownfall is coming: 28 damage next turn. Block or die.');
+    const wanted = ['leviathan_bite', 'maelstrom', 'tidal_reversal', 'cross_current', 'abyssal_guard'];
+    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cross_current' }));
   } else {
-    combat.enemies[0].hp = Math.max(8, combat.enemies[0].hp - 14);
-    combat.enemies[0].statuses.vulnerable = 2;
-    combat.enemies[0].statuses.toxin = 3;
-    if (combat.enemies[1]) combat.enemies[1].statuses.weak = 1;
+    combat.turn = 3;
+    combat.flow = 3;
+    combat.energy = 3;
+    combat.playerBlock = 12;
+    run.hp = 51;
+    // Three new enemies, three intents to read together: a multi-hit ray, a
+    // self-buffing brute behind Block, and a medusa about to summon.
+    const ray = makeEnemy('needle_ray', run.rng, 8);
+    ray.hp = 19;
+    ray.statuses.vulnerable = 2;
+    ray.statuses.toxin = 4;
+    ray.intent = { kind: 'attack', dmg: 3, hits: 3, label: 'Needle Flurry' };
+    const brute = makeEnemy('barnacle_brute', run.rng, 8);
+    brute.hp = 44;
+    brute.block = 10;
+    brute.statuses.might = 2;
+    brute.statuses.spines = 3;
+    brute.intent = { kind: 'buff', status: 'might', n: 2, label: 'Flex Barnacles' };
+    const medusa = makeEnemy('choir_medusa', run.rng, 8);
+    medusa.hp = 31;
+    medusa.statuses.weak = 1;
+    medusa.intent = { kind: 'summon', summon: 'glass_jelly', label: 'Sing the Brood Awake' };
+    combat.enemies = [ray, brute, medusa];
+    state.ui.stagedFloaters = {
+      'enemy-0': { text: '-14', cls: 'big' },
+      'enemy-2': { text: '-7', cls: '' },
+      player: { text: 'Blocked', cls: 'blocked' },
+    };
+    run.log.push('Needle Ray is poisoned (Toxin 4). The Brute is buffing itself.');
+    run.log.push('Kill the Choir Medusa before she summons the brood.');
+    const wanted = ['maelstrom', 'cross_current', 'tidal_reversal', 'whirlpool', 'abyssal_guard'];
+    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cross_current' }));
   }
-  const wanted = ['cross_current', 'undertow', 'whirlpool', 'riptide', 'brace'];
-  combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cross_current' }));
-  combat.discardPile = [{ uid: 8100, id: 'harpoon_jab', upgraded: false }, { uid: 8101, id: 'hull_plating', upgraded: false }];
+  combat.discardPile = [{ uid: 8100, id: 'harpoon_jab', upgraded: false }, { uid: 8101, id: 'hull_plating', upgraded: false }, { uid: 8102, id: 'current_rider', upgraded: false }];
   combat.events.length = 0;
   render();
 }

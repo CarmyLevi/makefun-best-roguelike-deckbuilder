@@ -37,7 +37,7 @@ export function icon(name, size = 20) {
 
 // Creature portraits: layered silhouettes with a glowing eye, tinted per
 // enemy. Drawn big and simple so intents and HP stay readable at a glance.
-export function creatureSvg(art, hue) {
+export function creatureSvg(art, hue, opts = {}) {
   const body = `hsl(${hue} 55% 42%)`;
   const dark = `hsl(${hue} 60% 26%)`;
   const glow = `hsl(${(hue + 60) % 360} 95% 72%)`;
@@ -51,11 +51,17 @@ export function creatureSvg(art, hue) {
     squid: `<path d="M34 44 C34 26 42 16 50 16 C58 16 66 26 66 44 C60 50 40 50 34 44Z" fill="${body}"/><path d="M36 50 C30 62 34 72 28 84 M45 52 C42 64 47 74 43 86 M55 52 C52 64 57 74 53 86 M64 50 C58 62 62 72 56 84" stroke="${body}" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="43" cy="36" r="4" fill="${glow}"/><circle cx="57" cy="36" r="4" fill="${glow}"/><circle cx="43" cy="36" r="1.8" fill="#0a1420"/><circle cx="57" cy="36" r="1.8" fill="#0a1420"/>`,
     moray: `<path d="M20 76 C20 52 34 38 52 34 C70 30 82 40 80 52 C78 64 64 66 56 58" fill="none" stroke="${body}" stroke-width="14" stroke-linecap="round"/><path d="M80 52 l10 4-10 6z" fill="${dark}"/><path d="M74 56 l4 5 3-6" stroke="#eaf6ff" stroke-width="2.6" fill="none"/><circle cx="70" cy="44" r="4" fill="${glow}"/><circle cx="70" cy="44" r="1.8" fill="#0a1420"/>`,
     acolyte: `<path d="M50 14 C62 14 68 26 66 40 L74 82 L26 82 L34 40 C32 26 38 14 50 14Z" fill="${dark}"/><path d="M50 20 C58 20 62 28 61 38 C55 44 45 44 39 38 C38 28 42 20 50 20Z" fill="${body}"/><circle cx="45" cy="32" r="2.8" fill="${glow}"/><circle cx="55" cy="32" r="2.8" fill="${glow}"/><path d="M50 50 v22 M42 60 h16" stroke="${glow}" stroke-width="3" stroke-linecap="round"/>`,
+    ray: `<path d="M50 22 C70 30 88 48 92 66 C76 60 64 66 50 60 C36 66 24 60 8 66 C12 48 30 30 50 22Z" fill="${body}"/><path d="M50 60 C52 72 58 80 66 88" stroke="${dark}" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M66 88 l8-2-4 7z" fill="${glow}"/><circle cx="42" cy="42" r="4" fill="${glow}"/><circle cx="58" cy="42" r="4" fill="${glow}"/><circle cx="42" cy="42" r="1.8" fill="#0a1420"/><circle cx="58" cy="42" r="1.8" fill="#0a1420"/><path d="M24 52 l-8 4 M76 52 l8 4" stroke="${glow}" stroke-width="3" stroke-linecap="round"/>`,
+    golem: `<path d="M30 86 L34 52 L28 36 L42 26 L58 26 L72 36 L66 52 L70 86Z" fill="${dark}"/><circle cx="36" cy="44" r="6" fill="${body}"/><circle cx="64" cy="44" r="6" fill="${body}"/><circle cx="50" cy="34" r="5" fill="${body}"/><circle cx="44" cy="48" r="3.4" fill="${glow}"/><circle cx="56" cy="48" r="3.4" fill="${glow}"/><path d="M40 62 h20 M34 74 h32" stroke="${body}" stroke-width="4" stroke-linecap="round"/><path d="M28 36 l-8-8 M72 36 l8-8" stroke="${body}" stroke-width="5" stroke-linecap="round"/>`,
+    medusa: `<path d="M28 42 C28 24 38 12 50 12 C62 12 72 24 72 42 C64 36 58 42 50 36 C42 42 36 36 28 42Z" fill="${body}"/><path d="M36 14 l4-7 5 6 5-7 5 7 5-6 4 7" stroke="${glow}" stroke-width="3.4" fill="none" stroke-linejoin="round"/><path d="M32 46 C28 58 34 66 30 80 M44 48 C42 60 47 68 44 84 M56 48 C54 60 59 68 56 84 M68 46 C64 58 70 66 66 80" stroke="${body}" stroke-width="4.4" fill="none" stroke-linecap="round"/><circle cx="43" cy="30" r="3.6" fill="${glow}"/><circle cx="57" cy="30" r="3.6" fill="${glow}"/><circle cx="50" cy="56" r="5" fill="${glow}" opacity="0.9"/>`,
     shark: `<path d="M14 56 C30 40 52 34 72 40 L88 30 L84 48 C88 54 84 62 76 64 C58 76 32 74 14 56Z" fill="${body}"/><path d="M14 56 L4 44 L8 58 L4 72Z" fill="${dark}"/><path d="M46 40 L56 26 L60 42Z" fill="${dark}"/><path d="M70 52 l5 6 4-7 5 6" stroke="#eaf6ff" stroke-width="3" fill="none" stroke-linejoin="round"/><circle cx="66" cy="46" r="3.6" fill="${glow}"/><circle cx="66" cy="46" r="1.6" fill="#0a1420"/>`,
     mimic: `<rect x="24" y="38" width="52" height="38" rx="6" fill="${dark}"/><path d="M24 44 C24 28 36 20 50 20 C64 20 76 28 76 44Z" fill="${body}"/><path d="M28 44 l6 7 6-7 6 7 6-7 6 7 6-7 6 7" stroke="#ffe9a8" stroke-width="3.4" fill="none" stroke-linejoin="round"/><circle cx="42" cy="34" r="3.4" fill="${glow}"/><circle cx="58" cy="34" r="3.4" fill="${glow}"/><rect x="45" y="56" width="10" height="12" rx="2" fill="#ffe9a8"/>`,
     monarch: `<path d="M50 30 C64 30 72 42 70 56 L78 86 L22 86 L30 56 C28 42 36 30 50 30Z" fill="${dark}"/><path d="M36 30 L32 12 L44 22 L50 8 L56 22 L68 12 L64 30Z" fill="#f4c95d"/><path d="M50 34 C58 34 62 42 61 50 C55 56 45 56 39 50 C38 42 42 34 50 34Z" fill="${body}"/><circle cx="45" cy="45" r="3" fill="${glow}"/><circle cx="55" cy="45" r="3" fill="${glow}"/><path d="M74 50 l8-16 M82 34 l-3 8" stroke="#f4c95d" stroke-width="4" stroke-linecap="round"/><circle cx="83" cy="32" r="4" fill="${glow}"/><path d="M38 66 h24" stroke="#f4c95d" stroke-width="3.4" stroke-linecap="round"/>`,
   };
-  return `<svg class="creature" viewBox="0 0 100 100" aria-hidden="true">${shapes[art] ?? shapes.jelly}</svg>`;
+  const phase2 = opts.phase2 && art === 'monarch'
+    ? `<circle cx="50" cy="52" r="46" fill="none" stroke="#ff6b6b" stroke-width="2.4" stroke-dasharray="6 5" opacity="0.9"/><path d="M14 84 C26 74 36 82 50 74 C64 82 74 74 86 84" stroke="#ff6b6b" stroke-width="3.4" fill="none" stroke-linecap="round"/><circle cx="50" cy="10" r="4.5" fill="#ff6b6b"/>`
+    : '';
+  return `<svg class="creature" viewBox="0 0 100 100" aria-hidden="true">${phase2}${shapes[art] ?? shapes.jelly}</svg>`;
 }
 
 export function heroSvg(art) {
