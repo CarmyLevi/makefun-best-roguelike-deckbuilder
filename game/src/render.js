@@ -3,7 +3,7 @@
 // fanned hand, the branching map, and the screens between fights.
 
 import { CARDS, effectiveCard } from './cards.js';
-import { HEROES, RELICS, POTIONS, effectiveCost, deckGrouped, SKIP_REWARD_GOLD } from './engine.js';
+import { HEROES, RELICS, POTIONS, effectiveCost, deckGrouped, SKIP_REWARD_GOLD, runSummary, replayCode } from './engine.js';
 import { intentText } from './enemies.js';
 import { NODE_TYPES, nodeById, availableNodes } from './mapgen.js';
 import { icon, creatureSvg, heroSvg, STATUS_META, POWER_META } from './art.js';
@@ -73,7 +73,7 @@ function enemyHtml(enemy, index, ui) {
        data-enemy="${index}" role="${targetable ? 'button' : 'img'}" aria-label="${esc(enemy.name)}">
     ${enemy.alive ? intentHtml(enemy) : ''}
     <div class="enemy-art">${creatureSvg(enemy.art, enemy.hue, { phase2: enemy.phase === 2 })}</div>
-    <div class="enemy-name">${esc(enemy.name)}${enemy.phase === 2 ? ' <span class="enraged">PHASE 2</span>' : enemy.enraged ? ' <span class="enraged">ENRAGED</span>' : ''}</div>
+    <div class="enemy-name">${esc(enemy.name)}${enemy.phase === 3 ? ' <span class="enraged">PHASE 3</span>' : enemy.phase === 2 ? ' <span class="enraged">PHASE 2</span>' : enemy.enraged ? ' <span class="enraged">ENRAGED</span>' : ''}</div>
     ${hpBar(enemy.hp, enemy.maxHp, enemy.block)}
     ${statusChips(enemy.statuses)}
     <div class="floaters" data-floaters="enemy-${index}">${staged ? `<div class="floater staged ${staged.cls ?? ''}">${esc(staged.text)}</div>` : ''}</div>
@@ -101,6 +101,7 @@ function topBar(run, ui) {
       <button class="topbtn" data-action="deck" title="View deck (D)">${icon('compass', 16)} Deck ${run.deck.length}</button>
       <button class="topbtn" data-action="mapview" title="View map (M)">${icon('sonar', 16)} Map</button>
       <button class="topbtn" data-action="mute" title="Toggle sound">${icon('bubble', 16)} ${ui.muted ? 'Unmute' : 'Mute'}</button>
+      <button class="topbtn" data-action="motion" title="Toggle reduced motion" aria-pressed="${ui.reducedMotion ? 'true' : 'false'}">${ui.reducedMotion ? 'Motion: Reduced' : 'Motion: Full'}</button>
       <button class="topbtn" data-action="help" title="How to play (H)">?</button>
     </div>
   </header>`;
@@ -123,8 +124,17 @@ function combatHtml(run, ui) {
   const potionBelt = `<div class="potion-belt"><label>Potions</label>${run.potions.map((id, i) => id
     ? `<button class="belt-slot filled" data-potion="${i}" title="${esc(POTIONS[id].name)}: ${esc(POTIONS[id].text)} (click to use)">${icon(POTIONS[id].icon, 20)}<span>${esc(POTIONS[id].name)}</span></button>`
     : `<span class="belt-slot empty" title="Empty potion slot">${icon('flask', 20)}<span>Empty</span></span>`).join('')}</div>`;
+  const phase3 = combat.enemies.some((e) => e.alive && e.phase === 3);
   const phase2 = combat.enemies.some((e) => e.alive && e.phase === 2);
-  const phaseBanner = phase2 ? `<div class="phase-banner">${icon('crown', 18)} PHASE 2 — The crown cracks! The Monarch gains Might + Artifact and calls his court.</div>` : '';
+  const phaseBanner = phase3
+    ? `<div class="phase-banner phase3">${icon('flame', 18)} PHASE 3 — The crown burns! Crownfire (Burn 3), Shatter the Hull, and Crownfall 30 are coming.</div>`
+    : phase2 ? `<div class="phase-banner">${icon('crown', 18)} PHASE 2 — The crown cracks! The Monarch gains Might + Artifact and calls his court.</div>` : '';
+  const comboBanner = combat.combo >= 2 ? `<div class="combo-banner" aria-live="polite">${icon('swirl', 16)} COMBO ×${combat.combo}${combat.combo >= 3 ? ' — Abyssal Drum rhythm!' : ''} · ${combat.cardsPlayed} cards this turn</div>` : '';
+  const tutorial = ui.tutorialStep != null && combat.turn <= 2 ? `<div class="tutorial" role="note"><strong>First dive:</strong> ${[
+    'Read the intent bubble above each enemy — that is next turn\'s move. Block the big red numbers.',
+    'Play cards with keys 1–9 or a tap, then tap a glowing enemy to target. Burn melts Block; Shatter breaks it.',
+    'End Turn (E) when Energy runs out. Win, draft a card, then choose your next room on the map.',
+  ][Math.min(ui.tutorialStep, 2)]} <button class="btn small" data-action="tutorial-next">${ui.tutorialStep >= 2 ? 'Got it' : 'Next'}</button> <button class="btn small" data-action="tutorial-skip">Skip</button></div>` : '';
   const stagedPlayer = ui.stagedFloaters?.player;
   const powers = combat.powers.map((p) => `<span class="chip power" title="${esc(POWER_META[p.id]?.label ?? p.id)}">${icon(POWER_META[p.id]?.icon ?? 'lantern', 13)} ${esc(POWER_META[p.id]?.label ?? p.id)}${p.n > 1 ? ` ×${p.n}` : ''}</span>`).join('');
   const pending = combat.pending ? `
@@ -146,7 +156,8 @@ function combatHtml(run, ui) {
       <div class="versus">${icon('sword', 30)}</div>
       <div class="enemy-side">${combat.enemies.map((e, i) => enemyHtml(e, i, ui)).join('')}</div>
     </div>
-    ${phaseBanner}
+    ${phaseBanner}${comboBanner}${tutorial}
+    <div class="status-legend" aria-label="Status glossary"><span>${icon('flame', 13)} Burn melts Block</span><span>${icon('fang', 13)} Shatter breaks Block</span><span>${icon('flask', 13)} Toxin ticks</span><span>${icon('sword', 13)} Read intents first</span></div>
     <div class="combat-hud">${relicBar}${potionBelt}</div>
     ${pending}
     <div class="combat-bottom">
@@ -160,7 +171,7 @@ function combatHtml(run, ui) {
       <div class="pile discard-pile" title="Discard pile">${icon('ink', 20)}<span>${combat.discardPile.length}</span><label>Discard</label></div>
       <div class="pile exhaust-pile" title="Exhaust pile">${icon('flame', 20)}<span>${combat.exhaustPile.length}</span><label>Exhaust</label></div>
     </div>
-    <div class="combat-log">${run.log.slice(-3).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+    <div class="combat-log" aria-live="polite">${run.log.slice(-3).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
     <div class="turn-banner">Turn ${combat.turn}${combat.kind === 'elite' ? ' · ELITE' : combat.kind === 'boss' ? ' · BOSS' : ''}</div>
   </section>`;
 }
@@ -313,6 +324,7 @@ function treasureHtml(run) {
 
 function endHtml(run) {
   const s = run.stats;
+  const summary = runSummary(run);
   const title = run.victory ? 'The Crown Is Yours' : 'The Deep Claims Another';
   const text = run.victory
     ? 'The Drowned Monarch sinks for the last time. You rise through black water with the Sunken Crown in your hands, and the trench, for once, lets you go.'
@@ -332,6 +344,9 @@ function endHtml(run) {
       <div><span>${run.deck.length}</span><label>Deck size</label></div>
       <div><span>${run.relics.length}</span><label>Relics</label></div>
     </div>
+    <div class="run-summary"><span class="grade">Grade ${summary.grade}</span> · Score ${summary.score} · Best combo ×${s.maxCombo} · Flawless ${s.flawlessCombats}
+    ${summary.achievements.length ? `<div class="achievements">${summary.achievements.map((a) => `<span class="achievement">${icon('crown', 13)} ${esc(a)}</span>`).join('')}</div>` : ''}
+    <div class="replay-line">Replay code: <code>${esc(replayCode(run))}</code> (${summary.replayActions} actions — same seed + actions replay the same descent)</div></div>
     <p class="seed-line">Seed: ${esc(run.seed)} · Hero: ${esc(HEROES[run.heroId].name)}</p>
     <button class="btn primary big" data-action="new-run">Dive Again</button>
   </section>`;
@@ -402,8 +417,11 @@ function helpOverlayHtml() {
         <li><strong>Block</strong> absorbs damage but fades at the start of your next turn.</li>
         <li><strong>Flow (Mara):</strong> alternating card types builds Flow. Cards marked Flow spend it for bonus effects.</li>
         <li><strong>Toxin (Sef):</strong> poisoned enemies take damage each turn. Stack it, double it, siphon it.</li>
+        <li><strong>Burn:</strong> melts 2 Block per stack at turn start, then burns for its stacks and fades by 1. Detonate it for burst.</li>
+        <li><strong>Shatter:</strong> the next blocked hit breaks ALL Block first. Guardbreaker removes Block and turns it into your Block.</li>
+        <li><strong>Combos &amp; phases:</strong> cards played this turn build a combo (Abyssal Drum pays Energy every 3rd). Elites enrage below half HP; the Monarch has Phase 2 at half and Phase 3 at a quarter.</li>
         <li><strong>The map:</strong> Elites are hard fights that drop Relics. Rest sites heal or upgrade. Shops sell cards, relics and potions.</li>
-        <li><strong>Keys:</strong> 1–9 play a card, E end turn, D deck, M map, H help, Esc close.</li>
+        <li><strong>Keys &amp; touch:</strong> 1–9 play a card, arrows + Enter target, E end turn, D deck, M map, H help, Esc close. On touch, tap a card then tap a glowing enemy. Motion toggle respects reduced-motion.</li>
       </ul>
       <button class="btn" data-action="close-overlay">Close (Esc)</button>
     </div>
@@ -486,6 +504,21 @@ export function animateEvents(root, events, sfx) {
     else if (event.t === 'victory') setTimeout(() => sfx.victory(), at);
     else if (event.t === 'defeat') setTimeout(() => sfx.defeat(), at);
     else if (event.t === 'status' && event.status === 'toxin') setTimeout(() => sfx.poison(), at);
+    else if (event.t === 'status' && event.status === 'burn') setTimeout(() => sfx.poison(), at);
+    else if (event.t === 'shatter' || event.t === 'detonate' || event.t === 'burnMelt') {
+      delay += 80;
+      setTimeout(() => {
+        const holder = root.querySelector(`[data-floaters="${event.who === 'player' ? 'player' : `enemy-${event.index}`}"]`);
+        if (holder) {
+          const el = document.createElement('div');
+          el.className = 'floater big';
+          el.textContent = event.t === 'shatter' ? `SHATTER -${event.amount} Block` : event.t === 'detonate' ? 'DETONATE!' : `Burn melts ${event.amount}`;
+          holder.appendChild(el);
+          setTimeout(() => el.remove(), 1200);
+        }
+        sfx.bigHit();
+      }, at);
+    } else if (event.t === 'drum' || event.t === 'flawless') setTimeout(() => sfx.flow(), at);
     else if (event.t === 'charge') setTimeout(() => sfx.charge(), at);
     else if (event.t === 'enrage') setTimeout(() => sfx.enrage(), at);
   }

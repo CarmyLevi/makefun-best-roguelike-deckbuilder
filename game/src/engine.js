@@ -40,6 +40,10 @@ export const RELICS = {
   scavengers_hook: { name: 'Scavenger\'s Hook', icon: 'hook', text: 'Whenever an enemy dies, draw 1 card.' },
   tidewall_charm: { name: 'Tidewall Charm', icon: 'wave', text: 'Once per combat, half your Block (rounded down) carries into your next turn instead of fading.' },
   wide_belt: { name: 'Wide Potion Belt', icon: 'flask', text: 'Gain 1 extra potion slot (4 slots total).' },
+  ember_crown: { name: 'Ember Crown', icon: 'flame', text: 'At the start of each combat, apply 3 Burn to ALL enemies. Burn melts Block.' },
+  shatter_lens: { name: 'Shatter Lens', icon: 'eye', text: 'Whenever you apply Shatter, also apply 1 Vulnerable. Shattered Block breaks before damage lands.' },
+  abyssal_drum: { name: 'Abyssal Drum', icon: 'sonar', text: 'Every 3rd card you play each combat, gain 1 Energy.' },
+  gilded_compass: { name: 'Gilded Compass', icon: 'compass', text: 'Elites pay 40 extra Pearls. Rest sites also grant 10 Pearls.' },
 };
 
 export const POTIONS = {
@@ -53,6 +57,8 @@ export const POTIONS = {
   regen_serum: { name: 'Regen Serum', icon: 'coral', text: 'Gain 3 Regen.', target: 'self' },
   surge_flask: { name: 'Surge Flask', icon: 'swirl', text: 'Gain 2 Flow. Draw 1 card.', target: 'self' },
   hex_vial: { name: 'Hex Vial', icon: 'eye', text: 'Apply 2 Vulnerable to ALL enemies.', target: 'all' },
+  cinder_flask: { name: 'Cinder Flask', icon: 'flame', text: 'Apply 6 Burn to ALL enemies. Burn melts Block each turn.', target: 'all' },
+  shatter_tonic: { name: 'Shatter Tonic', icon: 'fang', text: 'Apply 2 Shatter to ALL enemies. Draw 1 card.', target: 'all' },
 };
 
 export const EVENTS = [
@@ -128,10 +134,44 @@ export function createRun(seed, heroId = 'diver', ascension = 0) {
     map: generateMap(rng),
     floor: 0, screen: 'map', combat: null, rewards: null, shop: null, event: null,
     removeCount: 0, over: false, victory: false,
-    stats: { combatsWon: 0, elitesWon: 0, cardsPlayed: 0, damageDealt: 0, damageTaken: 0, goldEarned: 0, turns: 0 },
+    stats: { combatsWon: 0, elitesWon: 0, cardsPlayed: 0, damageDealt: 0, damageTaken: 0, goldEarned: 0, turns: 0, potionsUsed: 0, burnsApplied: 0, shatters: 0, maxCombo: 0, flawlessCombats: 0 },
     log: [],
+    replay: [{ a: 'createRun', seed: String(seed), heroId, ascension: Math.max(0, Math.min(3, ascension)) }],
+    combo: 0,
   };
   return run;
+}
+
+function record(run, action) {
+  run.replay.push(action);
+  if (run.replay.length > 4000) run.replay.shift();
+}
+
+/** Deterministic run summary + score/grade for the end screen and meta. */
+export function runSummary(run) {
+  const s = run.stats;
+  const score = run.floor * 120 + s.combatsWon * 90 + s.elitesWon * 260 + (run.victory ? 1500 : 0)
+    + Math.max(0, run.hp) * 4 + run.deck.length * 6 + run.relics.length * 70 + Math.floor(s.damageDealt / 3)
+    + s.flawlessCombats * 120 + s.maxCombo * 25;
+  const grade = run.victory ? (score >= 4200 ? 'S' : score >= 3400 ? 'A' : 'B') : score >= 2600 ? 'B' : score >= 1700 ? 'C' : 'D';
+  const achievements = [];
+  if (run.victory) achievements.push('Crown Claimed');
+  if (s.elitesWon >= 2) achievements.push('Elite Hunter');
+  if (s.flawlessCombats >= 1) achievements.push('Untouched');
+  if (s.maxCombo >= 6) achievements.push('Combo Diver');
+  if (run.deck.length <= 14 && run.floor >= 8) achievements.push('Lean Deck');
+  if (run.relics.length >= 5) achievements.push('Relic Hoard');
+  if (s.burnsApplied >= 20) achievements.push('Cinderheart');
+  if (s.shatters >= 5) achievements.push('Guardbreaker');
+  return { score, grade, achievements, floor: run.floor, victory: run.victory, heroId: run.heroId, seed: run.seed, deckSize: run.deck.length, relics: run.relics.length, turns: s.turns, replayActions: run.replay.length };
+}
+
+/** Compact deterministic replay code (seed + action list) players can share. */
+export function replayCode(run) {
+  const payload = JSON.stringify(run.replay);
+  let h = 2166136261;
+  for (let i = 0; i < payload.length; i++) { h ^= payload.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return `GC3-${run.seed}-${(h >>> 0).toString(36)}-${run.replay.length}`;
 }
 
 function log(run, text) {
@@ -173,8 +213,15 @@ export function randomPotion(run) {
 // ---- combat ---------------------------------------------------------------
 
 function freshStatuses() {
-  return { vulnerable: 0, weak: 0, toxin: 0, might: 0, spines: 0, regen: 0, frail: 0, artifact: 0 };
+  // v3 statuses: Burn ticks for damage and melts 2 Block per stack before
+  // ticking; Shatter makes the next blocked hit break ALL Block first.
+  return { vulnerable: 0, weak: 0, toxin: 0, might: 0, spines: 0, regen: 0, frail: 0, artifact: 0, burn: 0, shatter: 0 };
 }
+
+export const STATUS_HELP = {
+  burn: 'At the start of its turn, melts 2 Block per stack, takes Burn damage, then Burn fades by 1.',
+  shatter: 'The next hit that meets Block breaks ALL Block first, then damage lands. Consumes 1 Shatter.',
+};
 
 export function makeEnemy(id, rng, floor, ascension = 0) {
   const def = ENEMIES[id];
@@ -191,6 +238,7 @@ export function makeEnemy(id, rng, floor, ascension = 0) {
 
 function moveTable(enemy) {
   const def = ENEMIES[enemy.id];
+  if (enemy.phase === 3 && def.phase3Moves) return def.phase3Moves;
   return enemy.enraged && def.enrageMoves ? def.enrageMoves : def.moves;
 }
 
@@ -226,7 +274,7 @@ export function startCombat(run, kind) {
     hand: [], discardPile: [], exhaustPile: [],
     playerBlock: 0, statuses: freshStatuses(), powers: [],
     flow: 0, lastType: null, cardsPlayed: 0, firstAttackDone: false,
-    firstCardFreeUsed: false, tidewallUsed: false,
+    firstCardFreeUsed: false, tidewallUsed: false, hpAtStart: run.hp, combo: 0,
     pending: null, over: false, won: false, events: [],
   };
   // Innate cards are always in the opening hand: park them on top of the pile.
@@ -241,6 +289,10 @@ export function startCombat(run, kind) {
   if (hasRelic(run, 'inkwell')) {
     for (const e of combat.enemies) applyStatus(run, combat, e, 'toxin', 3, events);
   }
+  if (hasRelic(run, 'ember_crown')) {
+    for (const e of combat.enemies) applyStatus(run, combat, e, 'burn', 3, events);
+  }
+  record(run, { a: 'startCombat', kind, floor: run.floor, enemies: combat.enemies.map((e) => e.id) });
   startPlayerTurn(run, combat, events, true);
   return combat;
 }
@@ -280,11 +332,22 @@ function startPlayerTurn(run, combat, events, first = false) {
   combat.cardsPlayed = 0;
   combat.lastType = null;
   combat.firstAttackDone = false;
+  combat.combo = 0;
+  if (combat.statuses.burn > 0) {
+    const melted = Math.min(combat.playerBlock, combat.statuses.burn * 2);
+    combat.playerBlock -= melted;
+    if (melted > 0) events.push({ t: 'burnMelt', who: 'player', amount: melted, burn: combat.statuses.burn });
+    damagePlayer(run, combat, combat.statuses.burn, events, { bypassBlock: true, source: 'burn' });
+    combat.statuses.burn--;
+    if (combat.over) return;
+  }
   if (combat.statuses.toxin > 0) {
     damagePlayer(run, combat, combat.statuses.toxin, events, { bypassBlock: true, source: 'toxin' });
     combat.statuses.toxin--;
     if (combat.over) return;
   }
+  const furnace = combat.powers.find((p) => p.id === 'furnace');
+  if (furnace && !first) for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'burn', furnace.n ?? 2, events);
   if (combat.statuses.regen > 0) {
     healPlayer(run, combat.statuses.regen, events);
     combat.statuses.regen--;
@@ -330,7 +393,7 @@ function gainBlock(run, combat, n, events) {
   events.push({ t: 'block', who: 'player', amount, total: combat.playerBlock });
 }
 
-const DEBUFFS = ['vulnerable', 'weak', 'toxin', 'frail'];
+const DEBUFFS = ['vulnerable', 'weak', 'toxin', 'frail', 'burn', 'shatter'];
 
 function applyStatus(run, combat, target, status, n, events) {
   const holder = target === 'player' ? combat.statuses : target.statuses;
@@ -340,7 +403,23 @@ function applyStatus(run, combat, target, status, n, events) {
     return;
   }
   holder[status] += n;
+  if (status === 'burn' && target !== 'player') run.stats.burnsApplied += n;
   events.push({ t: 'status', who: target === 'player' ? 'player' : target.name, status, n, total: holder[status] });
+  // Shatter Lens: every Shatter you place also cracks the guard open.
+  if (status === 'shatter' && target !== 'player' && hasRelic(run, 'shatter_lens')) {
+    holder.vulnerable += 1;
+    events.push({ t: 'status', who: target.name, status: 'vulnerable', n: 1, total: holder.vulnerable, via: 'shatter_lens' });
+  }
+}
+
+function tickBurnEnemy(run, combat, enemy, events) {
+  if (!enemy.alive || enemy.statuses.burn <= 0) return;
+  const burn = enemy.statuses.burn;
+  const melted = Math.min(enemy.block, burn * 2);
+  enemy.block -= melted;
+  if (melted > 0) events.push({ t: 'burnMelt', who: enemy.name, index: combat.enemies.indexOf(enemy), amount: melted, burn });
+  damageEnemy(run, combat, enemy, burn, events, { raw: true, bypassBlock: true, noSpines: true, source: 'burn' });
+  if (enemy.alive) enemy.statuses.burn = Math.max(0, enemy.statuses.burn - 1);
 }
 
 function damageEnemy(run, combat, enemy, base, events, opts = {}) {
@@ -353,14 +432,22 @@ function damageEnemy(run, combat, enemy, base, events, opts = {}) {
   }
   amount = Math.max(0, amount);
   let blocked = 0;
-  if (!opts.bypassBlock && enemy.block > 0) {
+  let shattered = 0;
+  if (!opts.bypassBlock && enemy.block > 0 && enemy.statuses.shatter > 0 && amount > 0) {
+    // Shatter: the guard breaks entirely before damage lands.
+    shattered = enemy.block;
+    enemy.block = 0;
+    enemy.statuses.shatter--;
+    run.stats.shatters++;
+    events.push({ t: 'shatter', who: enemy.name, index: combat.enemies.indexOf(enemy), amount: shattered });
+  } else if (!opts.bypassBlock && enemy.block > 0) {
     blocked = Math.min(enemy.block, amount);
     enemy.block -= blocked;
     amount -= blocked;
   }
   enemy.hp -= amount;
   run.stats.damageDealt += amount;
-  events.push({ t: 'dmg', who: enemy.name, index: combat.enemies.indexOf(enemy), amount, blocked });
+  events.push({ t: 'dmg', who: enemy.name, index: combat.enemies.indexOf(enemy), amount, blocked, shattered, source: opts.source ?? null });
   if (enemy.statuses.spines > 0 && !opts.noSpines) {
     damagePlayer(run, combat, enemy.statuses.spines, events, { bypassBlock: true, source: 'spines' });
   }
@@ -372,6 +459,17 @@ function damageEnemy(run, combat, enemy, base, events, opts = {}) {
     checkCombatEnd(run, combat, events);
     // Scavenger's Hook: a kill feeds the hand (only while the fight goes on).
     if (!combat.over && hasRelic(run, 'scavengers_hook')) drawCards(run, combat, 1, events);
+  } else if (enemy.boss && enemy.phase === 2 && enemy.hp <= enemy.maxHp / 4) {
+    // Phase 3 (v3): at a quarter health the crown burns. The Monarch gains
+    // Might, Artifact and a burning aura (Burn on the player each turn via
+    // his new table), and switches to the desperate phase-3 moves.
+    enemy.phase = 3;
+    enemy.statuses.might += 1;
+    enemy.statuses.artifact += 1;
+    enemy.statuses.spines += 1;
+    enemy.intent = rollIntent(enemy, run.rng);
+    events.push({ t: 'enrage', who: enemy.name, phase: 3 });
+    log(run, 'The crown burns — the Drowned Monarch enters Phase 3!');
   } else if (enemy.boss && !enemy.enraged && enemy.hp <= enemy.maxHp / 2) {
     // Phase 2: the crown cracks. The Monarch gains Might and Artifact,
     // calls a courtier to his side, and switches to the enrage move table
@@ -388,6 +486,14 @@ function damageEnemy(run, combat, enemy, base, events, opts = {}) {
     enemy.intent = rollIntent(enemy, run.rng);
     events.push({ t: 'enrage', who: enemy.name, phase: 2 });
     log(run, 'The crown cracks — the Drowned Monarch enters Phase 2!');
+  } else if (enemy.elite && !enemy.enraged && enemy.hp <= enemy.maxHp / 2) {
+    // Elite enrage (v3): every elite fights harder below half health.
+    enemy.enraged = true;
+    enemy.statuses.might += 1;
+    enemy.statuses.artifact += 1;
+    enemy.intent = rollIntent(enemy, run.rng);
+    events.push({ t: 'enrage', who: enemy.name, phase: 2, elite: true });
+    log(run, `${enemy.name} enrages!`);
   }
   return amount;
 }
@@ -402,14 +508,20 @@ function damagePlayer(run, combat, base, events, opts = {}) {
   }
   amount = Math.max(0, amount);
   let blocked = 0;
-  if (!opts.bypassBlock && combat.playerBlock > 0) {
+  let shattered = 0;
+  if (!opts.bypassBlock && combat.playerBlock > 0 && combat.statuses.shatter > 0 && amount > 0) {
+    shattered = combat.playerBlock;
+    combat.playerBlock = 0;
+    combat.statuses.shatter--;
+    events.push({ t: 'shatter', who: 'player', amount: shattered });
+  } else if (!opts.bypassBlock && combat.playerBlock > 0) {
     blocked = Math.min(combat.playerBlock, amount);
     combat.playerBlock -= blocked;
     amount -= blocked;
   }
   run.hp -= amount;
   run.stats.damageTaken += amount;
-  events.push({ t: 'dmg', who: 'player', amount, blocked, source: opts.source ?? null });
+  events.push({ t: 'dmg', who: 'player', amount, blocked, shattered, source: opts.source ?? null });
   if (opts.attacker && combat.statuses.spines > 0) {
     damageEnemy(run, combat, opts.attacker, combat.statuses.spines, events, { raw: true, bypassBlock: true, noSpines: true });
   }
@@ -437,6 +549,7 @@ function checkCombatEnd(run, combat, events) {
     events.push({ t: 'victory' });
     run.stats.combatsWon++;
     if (combat.kind === 'elite') run.stats.elitesWon++;
+    if (run.hp >= combat.hpAtStart) { run.stats.flawlessCombats++; events.push({ t: 'flawless' }); }
     if (hasRelic(run, 'coral_heart')) healPlayer(run, 3, events);
   }
 }
@@ -497,6 +610,31 @@ function applyFx(run, combat, card, fxList, targetIndex, events, ctx) {
       case 'cleanse':
         for (const s of DEBUFFS) combat.statuses[s] = 0;
         events.push({ t: 'cleanse' });
+        break;
+      case 'dmgBreak': {
+        // Guardbreaker: remove enemy Block, deal damage, gain Block per removed (capped).
+        if (target?.alive) {
+          const removed = target.block;
+          target.block = 0;
+          if (removed > 0) events.push({ t: 'shatter', who: target.name, index: combat.enemies.indexOf(target), amount: removed });
+          damageEnemy(run, combat, target, a, events, { bypassBlock: true });
+          if (removed > 0) gainBlock(run, combat, Math.min(removed, b ?? 6), events);
+        }
+        break;
+      }
+      case 'detonateBurn': {
+        if (target?.alive) {
+          const burn = target.statuses.burn;
+          if (burn > 0) {
+            target.statuses.burn = 0;
+            damageEnemy(run, combat, target, burn * (a ?? 2), events, { raw: true, bypassBlock: true, source: 'burn' });
+            events.push({ t: 'detonate', who: target.name, index: combat.enemies.indexOf(target), burn });
+          } else damageEnemy(run, combat, target, b ?? 4, events, {});
+        }
+        break;
+      }
+      case 'dmgBurn':
+        if (target?.alive) damageEnemy(run, combat, target, a + b * target.statuses.burn, events, {});
         break;
       case 'doubleToxin':
         if (target?.alive) { target.statuses.toxin *= 2; events.push({ t: 'status', who: target.name, status: 'toxin', n: target.statuses.toxin, total: target.statuses.toxin }); }
@@ -562,7 +700,14 @@ export function playCard(run, handIndex, targetIndex = null) {
   } else if (def.cost === 'X') { ctx.xValue = combat.energy; combat.energy = 0; }
   else combat.energy -= def.cost;
   combat.hand.splice(handIndex, 1);
-  events.push({ t: 'play', cardId: instance.id, uid: instance.uid, type: def.type });
+  combat.combo++;
+  run.stats.maxCombo = Math.max(run.stats.maxCombo, combat.combo);
+  record(run, { a: 'playCard', card: instance.id, up: !!instance.upgraded, target: targetIndex, turn: combat.turn, combo: combat.combo });
+  events.push({ t: 'play', cardId: instance.id, uid: instance.uid, type: def.type, combo: combat.combo });
+  if (hasRelic(run, 'abyssal_drum') && combat.combo % 3 === 0) {
+    combat.energy += 1;
+    events.push({ t: 'drum', energy: combat.energy, combo: combat.combo });
+  }
   // Flow: alternating types builds the current.
   if (combat.lastType && combat.lastType !== def.type) gainFlow(run, combat, 1, events);
   combat.lastType = def.type;
@@ -619,6 +764,8 @@ export function usePotion(run, slot, targetIndex = null) {
   const id = run.potions[slot];
   if (!id || !combat || combat.over) return events;
   run.potions[slot] = null;
+  run.stats.potionsUsed++;
+  record(run, { a: 'usePotion', id, target: targetIndex });
   events.push({ t: 'potion', id });
   switch (id) {
     case 'healing_draught': healPlayer(run, 12, events); break;
@@ -635,6 +782,8 @@ export function usePotion(run, slot, targetIndex = null) {
     case 'regen_serum': applyStatus(run, combat, 'player', 'regen', 3, events); break;
     case 'surge_flask': gainFlow(run, combat, 2, events); drawCards(run, combat, 1, events); break;
     case 'hex_vial': for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'vulnerable', 2, events); break;
+    case 'cinder_flask': for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'burn', 6, events); break;
+    case 'shatter_tonic': for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'shatter', 2, events); drawCards(run, combat, 1, events); break;
     default: break;
   }
   combat.events.push(...events);
@@ -661,10 +810,15 @@ export function endTurn(run) {
   }
   combat.hand = kept;
   decayStatuses(combat.statuses);
+  record(run, { a: 'endTurn', turn: combat.turn });
   events.push({ t: 'enemyTurn' });
   // Enemy phase.
   for (const enemy of combat.enemies) {
     if (combat.over) break;
+    if (!enemy.alive) continue;
+    // Burn melts Block before it fades, then ticks (v3). Block otherwise
+    // clears at the enemy's own turn as before.
+    tickBurnEnemy(run, combat, enemy, events);
     if (!enemy.alive) continue;
     enemy.block = 0;
     if (enemy.statuses.toxin > 0) {
@@ -740,6 +894,7 @@ export function combatRewards(run) {
   let gold = boss ? 150 : elite ? run.rng.int(35, 55) : run.rng.int(14, 26) + run.floor;
   gold = Math.round(gold * (1 + 0.1 * run.ascension));
   if (hasRelic(run, 'pearl_purse')) gold = Math.round(gold * 1.25);
+  if (elite && hasRelic(run, 'gilded_compass')) gold += 40;
   run.gold += gold;
   run.stats.goldEarned += gold;
   const rewards = { gold, cards: boss ? [] : rollCardRewards(run, elite), relic: null, potion: null, boss };
@@ -819,6 +974,8 @@ export function leaveShop(run) {
 }
 
 export function restAction(run, action, cardUid = null) {
+  record(run, { a: 'rest', action, cardUid });
+  if (hasRelic(run, 'gilded_compass')) { run.gold += 10; run.stats.goldEarned += 10; }
   if (action === 'heal') {
     healPlayer(run, Math.round(run.maxHp * 0.3), []);
   } else if (action === 'smith' && cardUid != null) {
@@ -909,6 +1066,7 @@ export function enterNode(run, nodeId) {
   run.map.currentId = nodeId;
   node.visited = true;
   run.floor = node.floor;
+  record(run, { a: 'enterNode', nodeId, type: node.type, floor: node.floor });
   log(run, `Floor ${node.floor}: ${node.type}`);
   switch (node.type) {
     case 'battle': return startCombat(run, 'battle');

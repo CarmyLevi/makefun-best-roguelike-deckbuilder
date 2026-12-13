@@ -13,9 +13,26 @@ take the crown from the Drowned Monarch — or join his court forever.
 Two heroes, two ways to play: **Mara the Diver** builds Flow by alternating
 card types and spends it on bonus effects; **Sef the Inkbound** stacks
 Toxin, discards for value, and turns a messy hand into a weapon. The pool
-holds 53 cards, 19 relics, 10 potions, 15 enemy types, 3 elites, 6 story
-events, a shop, rest sites and a two-phase boss. Every run is seeded:
-share a seed and race the same descent.
+holds 61 cards, 23 relics, 12 potions, 18 enemy types, 4 elites, 6 story
+events, a shop, rest sites and a three-phase boss. Every run is seeded:
+share a seed (and its replay code) and race the same descent.
+
+**v3 — Burn & Shatter.** New statuses change how you read a guarded enemy:
+**Burn** melts 2 Block per stack at turn start, then burns and fades;
+**Shatter** makes the next blocked hit break ALL Block first. Eight new
+cards (Ember Lash, Melt the Guard, Guardbreaker, Cinder Tide, Pressure
+Furnace, Venom Bloom, Detonate the Deep, Sunken Nova), four relics (Ember
+Crown, Shatter Lens, Abyssal Drum, Gilded Compass), two potions (Cinder
+Flask, Shatter Tonic) and three enemies (Cinder Angler, Prism Wraith,
+elite Cinder Warden) build whole new lines: melt a guard, shatter it,
+detonate the burn. Elites enrage below half health, and at a quarter
+health the Monarch's crown burns into **Phase 3** — Crownfire, Shatter
+the Hull and a 30-damage Crownfall. A combo meter tracks cards played
+this turn, the end screen grades your run (score, achievements, replay
+code), a three-step first-dive tutorial teaches intents in-game, and a
+Motion toggle plus `prefers-reduced-motion` support, bigger touch
+targets, focus outlines and an aria-live combat log keep it playable
+everywhere.
 
 Combat depth to plan around: a potion belt (3 slots, 4 with the Wide
 Potion Belt relic) holding heals, energy surges, block brews and worse;
@@ -52,9 +69,10 @@ code; all sound is synthesized with WebAudio.
 
 - `game/src/engine.js` — pure rules, no DOM: combat, Flow, statuses,
   rewards, shop, rest sites, events and the full run loop. Node-testable.
-- `game/src/cards.js` — the 53-card pool as data: costs, ops, upgrades.
-- `game/src/enemies.js` — 15 enemy move tables (multi-hit, self-buff,
-  summon and charge patterns) and encounter bands by depth.
+- `game/src/cards.js` — the 61-card pool as data: costs, ops, upgrades.
+- `game/src/enemies.js` — 18 enemy move tables (multi-hit, self-buff,
+  summon, charge, Burn/Shatter and enrage/phase-3 patterns) and encounter
+  bands by depth.
 - `game/src/mapgen.js` — the branching fifteen-floor map (battle, elite,
   event, shop, rest, treasure, boss), always connected, always varied.
 - `game/src/render.js` — every screen: battlefield with relic bar and
@@ -74,15 +92,19 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 The engine tests replay whole seeded runs with a greedy bot: the same seed
 must produce the identical outcome twice, and across sixteen seeds the bot
-wins some runs and loses others — the balance smoke test. Focused unit
-checks cover the potion belt, the Dawn Lantern / Scavenger's Hook /
-Tidewall Charm / Wide Belt relic rules, the boss Phase 2 trigger, the
-skip-for-Pearls draft, and the map's node-type guarantees. Screenshots in
+wins some runs and loses others — the balance smoke test (v3 adds a
+24-seed balance sim). Focused unit checks cover the potion belt, the Dawn
+Lantern / Scavenger's Hook / Tidewall Charm / Wide Belt relic rules, the
+boss Phase 2 trigger, the skip-for-Pearls draft, the map's node-type
+guarantees, and v3's Burn melt + Shatter break, Guardbreaker/Detonate,
+Ember Crown / Shatter Lens / Abyssal Drum, boss Phase 3, elite enrage,
+and deterministic replay codes + run summaries. Screenshots in
 `screenshots/` are real browser renders of the `?shot=` scenes listed in
-`shots.json`: a three-enemy fight with intents, relic bar and potion belt
-(1-combat), the branching map with legend and road taken (2-map), a
-card-draft reward with relic and potion lines (3-reward), and the
-Monarch's Phase 2 under a charging Crownfall (4-boss).
+`shots.json`: the Burn/Shatter cover fight (Cinder Angler, guarded
+Barnacle Brute, Prism Wraith, combo ×4, relic bar, potion belt, status
+legend) (1-combat), the branching map with legend and road taken (2-map),
+a v3 card draft (Sunken Nova / Guardbreaker / Cinder Tide + Shatter Lens)
+(3-reward), and the Monarch's Phase 3 under Crownfall 30 (4-boss).
 
 ---
 

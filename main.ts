@@ -1,7 +1,9 @@
 // GLOOMCARDS — The Sunken Crown: make.fun best-roguelike-deckbuilder-game
-// entry hand-in (Node 22, standard library only). Resubmit push: 53 cards,
-// 19 relics, 10 potions, 15 enemies, a two-phase boss and richer staged
-// screenshots (relic bar, potion belt, Phase 2 banner). The game is this
+// entry hand-in (Node 22, standard library only). v3 push: 61 cards,
+// 23 relics, 12 potions, 18 enemies, Burn/Shatter statuses, elite enrage,
+// a three-phase boss, combo meter, replay codes + run summary, onboarding
+// and reduced-motion support. Staged screenshots show the Burn/Shatter
+// cover fight and the Phase 3 boss. The game is this
 // directory's game/ folder: plain static files a desktop browser loads
 // offline (game/index.html plus its ES modules, no library, no network).
 // This program copies game/ and screenshots/ beside this file to /output
@@ -10,12 +12,13 @@
 // the same bytes: the copy is verbatim and buildDossier is deterministic.
 //
 // Play it locally with `node serve.ts`, then open http://localhost:8080.
-// The four screenshots are deterministic ?shot= renders (combat vs three
-// new enemies, branching map, card-draft reward, boss Phase 2).
+// The four screenshots are deterministic ?shot= renders (Burn/Shatter
+// cover combat with combo + relic bar + potion belt, branching map,
+// v3 card-draft reward, boss Phase 3 under Crownfall 30).
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,6 +57,62 @@ mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+
+// The kit's screenshot gate (RULES.txt): every screenshot's long side is at
+// most 1280 px, its short side at least 480 px, and the file at most
+// 262144 bytes (256 KiB). buildDossier checks only the byte cap, so check
+// the pixel sides here too, from the image headers themselves (JPEG SOF /
+// PNG IHDR), and fail this local run loudly instead of handing in a
+// screenshot the gate would refuse (a 1600x1000 render slipped through
+// exactly this way once).
+const SHOT_LONG_MAX = 1280;
+const SHOT_SHORT_MIN = 480;
+const SHOT_MAX_BYTES = 262144;
+
+/** Pixel size from a JPEG's first SOF segment or a PNG's IHDR, else null. */
+function imageSize(bytes: Buffer): { width: number; height: number } | null {
+  if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  }
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < bytes.length) {
+    if (bytes[i] !== 0xff) { i++; continue; }
+    const marker = bytes[i + 1]!;
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { height: bytes.readUInt16BE(i + 5), width: bytes.readUInt16BE(i + 7) };
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) { i += 2; continue; }
+    i += 2 + bytes.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
+{
+  const problems: string[] = [];
+  const shotsDir = join(here, 'screenshots');
+  if (existsSync(shotsDir)) {
+    for (const name of readdirSync(shotsDir).filter((n) => !n.startsWith('.')).sort()) {
+      const bytes = readFileSync(join(shotsDir, name));
+      if (bytes.length > SHOT_MAX_BYTES) problems.push(`screenshots/${name} is ${bytes.length} bytes (max ${SHOT_MAX_BYTES})`);
+      const size = imageSize(bytes);
+      if (size === null) {
+        problems.push(`screenshots/${name}: cannot read pixel size (not a JPEG/PNG header)`);
+        continue;
+      }
+      const longSide = Math.max(size.width, size.height);
+      const shortSide = Math.min(size.width, size.height);
+      if (longSide > SHOT_LONG_MAX) problems.push(`screenshots/${name} is ${size.width}x${size.height}: long side ${longSide} exceeds ${SHOT_LONG_MAX}`);
+      if (shortSide < SHOT_SHORT_MIN) problems.push(`screenshots/${name} is ${size.width}x${size.height}: short side ${shortSide} is under ${SHOT_SHORT_MIN}`);
+    }
+  }
+  if (problems.length > 0) {
+    console.error('main.ts: screenshot gate failed (long side <= 1280, short side >= 480, <= 262144 bytes):');
+    for (const p of problems) console.error(`  ${p}`);
+    console.error('Re-render the screenshots at 1280x800 (see shots.json) and run again.');
+    process.exit(1);
+  }
+}
 
 // The scorer's own caps: only text_max_bytes shapes the bytes; the others
 // refuse an entry the scorer would refuse (more than 4 screenshots or one

@@ -59,7 +59,7 @@ export function creatureSvg(art, hue, opts = {}) {
     monarch: `<path d="M50 30 C64 30 72 42 70 56 L78 86 L22 86 L30 56 C28 42 36 30 50 30Z" fill="${dark}"/><path d="M36 30 L32 12 L44 22 L50 8 L56 22 L68 12 L64 30Z" fill="#f4c95d"/><path d="M50 34 C58 34 62 42 61 50 C55 56 45 56 39 50 C38 42 42 34 50 34Z" fill="${body}"/><circle cx="45" cy="45" r="3" fill="${glow}"/><circle cx="55" cy="45" r="3" fill="${glow}"/><path d="M74 50 l8-16 M82 34 l-3 8" stroke="#f4c95d" stroke-width="4" stroke-linecap="round"/><circle cx="83" cy="32" r="4" fill="${glow}"/><path d="M38 66 h24" stroke="#f4c95d" stroke-width="3.4" stroke-linecap="round"/>`,
   };
   const phase2 = opts.phase2 && art === 'monarch'
-    ? `<circle cx="50" cy="52" r="46" fill="none" stroke="#ff6b6b" stroke-width="2.4" stroke-dasharray="6 5" opacity="0.9"/><path d="M14 84 C26 74 36 82 50 74 C64 82 74 74 86 84" stroke="#ff6b6b" stroke-width="3.4" fill="none" stroke-linecap="round"/><circle cx="50" cy="10" r="4.5" fill="#ff6b6b"/>`
+    ? `<circle cx="50" cy="52" r="46" fill="none" stroke="#ff6b6b" stroke-width="2.4" stroke-dasharray="6 5" opacity="0.9"/><path d="M14 84 C26 74 36 82 50 74 C64 82 74 74 86 84" stroke="#ff6b6b" stroke-width="3.4" fill="none" stroke-linecap="round"/><circle cx="50" cy="10" r="4.5" fill="#ff6b6b"/><path d="M22 70 C28 60 24 52 30 44 M78 70 C72 60 76 52 70 44" stroke="#ff9d5c" stroke-width="3" fill="none" stroke-linecap="round"/>`
     : '';
   return `<svg class="creature" viewBox="0 0 100 100" aria-hidden="true">${phase2}${shapes[art] ?? shapes.jelly}</svg>`;
 }
@@ -96,6 +96,8 @@ export const STATUS_META = {
   regen: { label: 'Regen', icon: 'coral', color: '#7affb0', desc: 'Heals this much at the start of its turn, then fades by 1.' },
   frail: { label: 'Frail', icon: 'veil', color: '#c9a7ff', desc: 'Gains 25% less Block.' },
   artifact: { label: 'Artifact', icon: 'pearl', color: '#ffe9a8', desc: 'Negates the next debuff.' },
+  burn: { label: 'Burn', icon: 'flame', color: '#ff9d5c', desc: 'Melts 2 Block per stack, takes Burn damage at turn start, then fades by 1.' },
+  shatter: { label: 'Shatter', icon: 'fang', color: '#ffd97a', desc: 'The next blocked hit breaks ALL Block first. Consumes 1 Shatter.' },
 };
 
 export const POWER_META = {
@@ -105,4 +107,5 @@ export const POWER_META = {
   mastery: { label: 'Harpoon Mastery', icon: 'harpoon' },
   livingink: { label: 'Living Ink', icon: 'ink' },
   tidecaller: { label: 'Tidecaller', icon: 'wave' },
+  furnace: { label: 'Pressure Furnace', icon: 'flame' },
 };

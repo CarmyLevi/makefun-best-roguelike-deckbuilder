@@ -8,7 +8,7 @@ import {
   createRun, enterNode, playCard, endTurn, resolvePending, canPlay, usePotion,
   combatRewards, claimRewardCard, shopBuy, leaveShop, restAction,
   eventChoice, leaveTreasure, gainRelic, gainPotion, startCombat, makeEnemy,
-  effectiveCost, deckGrouped, RELICS, POTIONS, SKIP_REWARD_GOLD,
+  effectiveCost, deckGrouped, RELICS, POTIONS, SKIP_REWARD_GOLD, runSummary, replayCode,
 } from '../game/src/engine.js';
 import { ENEMIES } from '../game/src/enemies.js';
 import { effectiveCard, CARDS } from '../game/src/cards.js';
@@ -44,6 +44,10 @@ function botCombat(run) {
       const target = combat.enemies.findIndex((e) => e.alive && e.hp <= 15);
       if (target !== -1) { usePotion(run, fireSlot, target); continue; }
     }
+    const cinderSlot = run.potions.indexOf('cinder_flask');
+    if (cinderSlot !== -1 && combat.enemies.some((e) => e.alive && (e.block >= 6 || e.hp > 25))) { usePotion(run, cinderSlot); continue; }
+    const shatterSlot = run.potions.indexOf('shatter_tonic');
+    if (shatterSlot !== -1 && combat.enemies.some((e) => e.alive && e.block >= 6)) { usePotion(run, shatterSlot); continue; }
     if (combat.pending) {
       // Discard like a human: curses first, then the least useful card —
       // never throw away attacks while skills sit in hand.
@@ -73,17 +77,21 @@ function botCombat(run) {
     const weakest = alive.slice().sort((a, b) => a.e.hp - b.e.hp)[0];
     const incoming = incomingDamage(combat);
     const pick = (pred) => playable.find(pred);
-    const attackDamage = (def) => def.fx.reduce((sum, fx) => sum + (fx[0] === 'dmg' ? fx[1] * (fx[2] ?? 1) : fx[0] === 'dmgAll' ? fx[1] : 0), 0);
+    const attackDamage = (def) => def.fx.reduce((sum, fx) => sum + (fx[0] === 'dmg' ? fx[1] * (fx[2] ?? 1) : fx[0] === 'dmgAll' ? fx[1] : fx[0] === 'dmgBreak' ? fx[1] + weakest.e.block : fx[0] === 'detonateBurn' ? weakest.e.statuses.burn * (fx[1] ?? 2) : fx[0] === 'dmgBurn' ? fx[1] + fx[2] * weakest.e.statuses.burn : fx[0] === 'status' && fx[1] === 'burn' ? fx[2] * 2 : 0), 0);
     let choice =
       // take lethal when it is there
-      pick(({ def }) => def.type === 'attack' && attackDamage(def) >= weakest.e.hp) ??
+      pick(({ def }) => def.type === 'attack' && attackDamage(def) >= weakest.e.hp + weakest.e.block) ??
+      // break a guarded enemy before wasting attacks into Block
+      (weakest.e.block >= 6 ? pick(({ def }) => def.fx.some((fx) => fx[0] === 'dmgBreak' || (fx[0] === 'status' && (fx[1] === 'shatter' || fx[1] === 'burn')))) : null) ??
       pick(({ def }) => def.type === 'power') ??
       (incoming > combat.playerBlock + 3 ? pick(({ def }) => def.fx.some((fx) => fx[0] === 'block' || fx[0] === 'doubleBlock')) : null) ??
       pick(({ def }) => def.type === 'attack') ??
       pick(({ def }) => def.fx.some((fx) => fx[0] === 'energy' || fx[0] === 'draw')) ??
       pick(({ def }) => def.fx.some((fx) => fx[0] === 'block')) ??
       playable[0];
-    const target = choice.def.target === 'enemy' ? weakest.i : null;
+    let target = choice.def.target === 'enemy' ? weakest.i : null;
+    if (choice.def.fx.some((fx) => fx[0] === 'dmgBreak')) target = alive.slice().sort((a, b) => b.e.block - a.e.block)[0].i;
+    if (choice.def.fx.some((fx) => fx[0] === 'detonateBurn' || fx[0] === 'dmgBurn')) target = alive.slice().sort((a, b) => b.e.statuses.burn - a.e.statuses.burn)[0].i;
     playCard(run, choice.index, target);
   }
   if (!combat.over) {
@@ -210,11 +218,11 @@ function freshCombat(seed = 'unit-1') {
   return { run, combat };
 }
 
-// Content counts the README promises.
-assert.equal(Object.keys(CARDS).length, 54, '54 cards incl. curse');
-assert.equal(Object.keys(RELICS).length, 19, '19 relics');
-assert.equal(Object.keys(POTIONS).length, 10, '10 potions');
-assert.equal(Object.keys(ENEMIES).length, 15, '15 enemy types incl. elites + boss');
+// Content counts the README promises (v3).
+assert.equal(Object.keys(CARDS).length, 62, '62 cards incl. curse');
+assert.equal(Object.keys(RELICS).length, 23, '23 relics');
+assert.equal(Object.keys(POTIONS).length, 12, '12 potions');
+assert.equal(Object.keys(ENEMIES).length, 18, '18 enemy types incl. elites + boss');
 for (const id of ['needle_ray', 'barnacle_brute', 'choir_medusa']) assert.ok(ENEMIES[id], `${id} exists`);
 assert.ok(ENEMIES.needle_ray.moves.some((m) => m.kind === 'attack' && m.hits >= 3), 'ray is multi-hit');
 assert.ok(ENEMIES.barnacle_brute.moves.some((m) => m.kind === 'buff' && !m.all), 'brute buffs itself');
@@ -336,6 +344,114 @@ for (let i = 0; i < 8; i++) {
   const run = createRun(`map-guarantee-${i}`, 'diver');
   const types = new Set(run.map.floors.flat().map((n) => n.type));
   for (const t of ['shop', 'event', 'elite', 'rest', 'boss']) assert.ok(types.has(t), `seed ${i} map has a ${t} node`);
+}
+
+// ---- v3: Burn/Shatter, Phase 3, elite enrage, relics, replay/summary ----
+
+// Burn melts Block then ticks; Shatter breaks all Block before damage.
+{
+  const { run, combat } = freshCombat('v3-burn');
+  const brute = makeEnemy('barnacle_brute', run.rng, 8);
+  brute.block = 12; brute.statuses.burn = 5; brute.statuses.shatter = 1; brute.hp = 50;
+  brute.intent = { kind: 'defend', block: 6, label: 'Root Down' };
+  combat.enemies = [brute];
+  combat.hand = [{ uid: 501, id: 'ember_lash', upgraded: false }];
+  combat.energy = 3;
+  const hpBefore = brute.hp;
+  playCard(run, 0, 0); // shatter breaks 12 block, 5 dmg lands, +3 burn (5->8)
+  assert.equal(brute.block, 0, 'shatter broke all block');
+  assert.equal(brute.hp, hpBefore - 5, 'damage landed after shatter');
+  assert.equal(brute.statuses.burn, 8, 'ember lash added burn');
+  assert.equal(brute.statuses.shatter, 0, 'shatter consumed');
+  endTurn(run); // burn ticks 8 (block 0 after melt), burn ->7, then defend
+  assert.ok(brute.hp <= hpBefore - 5 - 8, 'burn ticked for its stacks');
+  assert.equal(brute.statuses.burn, 7, 'burn faded by 1');
+}
+
+// Guardbreaker converts removed Block; Detonate consumes Burn.
+{
+  const { run, combat } = freshCombat('v3-break');
+  const e = makeEnemy('reefback_crab', run.rng, 8);
+  e.block = 10; e.hp = 40; e.statuses.burn = 6;
+  combat.enemies = [e];
+  combat.hand = [{ uid: 502, id: 'guardbreaker', upgraded: false }, { uid: 503, id: 'detonate', upgraded: false }];
+  combat.energy = 5; combat.playerBlock = 0;
+  playCard(run, 0, 0);
+  assert.equal(e.block, 0, 'guardbreaker removed block');
+  assert.equal(combat.playerBlock, 6, 'guardbreaker gained capped block');
+  const hp = e.hp;
+  playCard(run, 0, 0);
+  assert.equal(e.hp, hp - 12, 'detonate dealt 2x burn');
+  assert.equal(e.statuses.burn, 0, 'detonate consumed burn');
+}
+
+// Ember Crown + Shatter Lens + Abyssal Drum + new potions.
+{
+  const { run, combat } = freshCombat('v3-relics');
+  // freshCombat already started; verify via a new combat with relics owned first
+  const run2 = createRun('v3-relics2', 'diver');
+  gainRelic(run2, 'ember_crown'); gainRelic(run2, 'shatter_lens'); gainRelic(run2, 'abyssal_drum');
+  run2.floor = 6;
+  const c2 = startCombat(run2, 'battle');
+  assert.ok(c2.enemies.every((e) => e.statuses.burn >= 3), 'ember crown burns all at start');
+  gainPotion(run2, 'cinder_flask'); gainPotion(run2, 'shatter_tonic');
+  usePotion(run2, run2.potions.indexOf('cinder_flask'));
+  assert.ok(c2.enemies.every((e) => !e.alive || e.statuses.burn >= 9), 'cinder flask adds 6 burn');
+  usePotion(run2, run2.potions.indexOf('shatter_tonic'));
+  assert.ok(c2.enemies.every((e) => !e.alive || (e.statuses.shatter >= 2 && e.statuses.vulnerable >= 1)), 'shatter tonic + lens adds vulnerable');
+  c2.hand = [{ uid: 601, id: 'brace', upgraded: false }, { uid: 602, id: 'brace', upgraded: false }, { uid: 603, id: 'brace', upgraded: false }];
+  c2.energy = 3; c2.combo = 0;
+  playCard(run2, 0, null); playCard(run2, 0, null);
+  const eBefore = c2.energy;
+  playCard(run2, 0, null);
+  assert.equal(c2.energy, eBefore, 'drum: 3rd card cost 1 but refunded 1 energy');
+  assert.ok(run2.stats.maxCombo >= 3, 'combo tracked');
+}
+
+// Boss Phase 3 at <=25% and elite enrage at <=50%.
+{
+  const run = createRun('v3-boss3', 'diver');
+  run.floor = 15;
+  const combat = startCombat(run, 'boss');
+  const boss = combat.enemies[0];
+  boss.enraged = true; boss.phase = 2; boss.hp = Math.floor(boss.maxHp / 4) + 10;
+  combat.hand = [{ uid: 701, id: 'leviathan_bite', upgraded: false }];
+  combat.energy = 3;
+  playCard(run, 0, 0);
+  assert.equal(boss.phase, 3, 'boss entered phase 3 at quarter HP');
+  assert.ok(ENEMIES.drowned_monarch.phase3Moves.some((m) => m.label === boss.intent.label), 'phase 3 intent from phase3 table');
+  const runE = createRun('v3-elite', 'diver');
+  runE.floor = 10;
+  const cE = startCombat(runE, 'elite');
+  const elite = cE.enemies[0];
+  elite.hp = Math.floor(elite.maxHp / 2) + 5;
+  cE.hand = [{ uid: 702, id: 'tide_slam', upgraded: false }];
+  cE.energy = 3;
+  playCard(runE, 0, 0);
+  assert.ok(elite.enraged, 'elite enraged below half HP');
+}
+
+// Replay log + summary are deterministic for the same seed/actions.
+{
+  const a = botRun('v3-replay', 'diver');
+  const runA = createRun('v3-replay-det', 'diver');
+  enterNode(runA, availableNodes(runA.map)[0].id);
+  const codeA = replayCode(runA);
+  const runB = createRun('v3-replay-det', 'diver');
+  enterNode(runB, availableNodes(runB.map)[0].id);
+  assert.equal(replayCode(runB), codeA, 'replay code deterministic');
+  const sum = runSummary(runA);
+  assert.ok(sum.score > 0 && ['S', 'A', 'B', 'C', 'D'].includes(sum.grade), 'summary has score+grade');
+  assert.ok(runA.replay.length >= 2, 'replay recorded actions');
+  console.log('v3 replay/summary ok:', codeA, JSON.stringify(sum));
+}
+
+// Balance sim: v3 bot win-rate band across 24 fresh seeds (reported, loose assert).
+{
+  let w = 0; const N = 24;
+  for (let i = 0; i < N; i++) { const r = botRun(`v3-bal-${i}`, i % 2 ? 'ink' : 'diver'); if (r.victory) w++; }
+  console.log(`v3 balance sim: bot wins ${w}/${N}`);
+  assert.ok(w >= 1 && w <= N - 2, 'v3 balance: winnable but not trivial');
 }
 
 console.log('ALL ENGINE TESTS PASSED');

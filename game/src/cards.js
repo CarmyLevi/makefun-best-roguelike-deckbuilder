@@ -1,4 +1,4 @@
-// The card pool for GLOOMCARDS (53 playable cards plus the Silt curse).
+// The card pool for GLOOMCARDS (61 playable cards plus the Silt curse; v3 adds Burn/Shatter lines).
 // Cards are data: a list of ops the engine
 // interprets, so balance lives here and rules live in engine.js. Two heroes
 // share a common pool and each adds signature cards: Mara the Diver rides
@@ -286,6 +286,51 @@ export const CARDS = {
     text: 'Deal 7 damage to ALL enemies. Apply 2 Toxin to ALL.', fx: [['dmgAll', 7], ['status', 'toxin', 2, 'all']],
     up: { text: 'Deal 10 damage to ALL enemies. Apply 3 Toxin to ALL.', fx: [['dmgAll', 10], ['status', 'toxin', 3, 'all']] },
   },
+
+  // ---- v3: Burn & Shatter (melt Block, break guards, detonate) --------------
+  ember_lash: {
+    name: 'Ember Lash', hero: 'shared', rarity: 'common', type: 'attack', cost: 1, target: 'enemy', icon: 'flame',
+    text: 'Deal 5 damage. Apply 3 Burn. Burn melts Block.', fx: [['dmg', 5], ['status', 'burn', 3, 'enemy']],
+    up: { text: 'Deal 7 damage. Apply 4 Burn.', fx: [['dmg', 7], ['status', 'burn', 4, 'enemy']] },
+  },
+  melt_guard: {
+    name: 'Melt the Guard', hero: 'shared', rarity: 'common', type: 'skill', cost: 1, target: 'all', icon: 'flame',
+    text: 'Apply 2 Burn and 1 Shatter to ALL enemies.', fx: [['status', 'burn', 2, 'all'], ['status', 'shatter', 1, 'all']],
+    up: { text: 'Apply 3 Burn and 1 Shatter to ALL enemies.', fx: [['status', 'burn', 3, 'all'], ['status', 'shatter', 1, 'all']] },
+  },
+  guardbreaker: {
+    name: 'Guardbreaker', hero: 'shared', rarity: 'uncommon', type: 'attack', cost: 2, target: 'enemy', icon: 'anchor',
+    text: 'Remove the enemy\'s Block. Deal 9 damage. Gain Block equal to Block removed (max 6).', fx: [['dmgBreak', 9, 6]],
+    up: { text: 'Remove the enemy\'s Block. Deal 13 damage. Gain Block equal to Block removed (max 9).', fx: [['dmgBreak', 13, 9]] },
+  },
+  cinder_tide: {
+    name: 'Cinder Tide', hero: 'diver', rarity: 'uncommon', type: 'attack', cost: 1, target: 'enemy', icon: 'swirl',
+    text: 'Deal 4 damage, plus 3 per Burn on the enemy. Flow: apply 2 Burn.', flowCost: 1, fx: [['dmgBurn', 4, 3]], flowFx: [['status', 'burn', 2, 'enemy']],
+    up: { text: 'Deal 6 damage, plus 3 per Burn. Flow: apply 3 Burn.', fx: [['dmgBurn', 6, 3]], flowFx: [['status', 'burn', 3, 'enemy']] },
+  },
+  pressure_furnace: {
+    name: 'Pressure Furnace', hero: 'shared', rarity: 'rare', type: 'power', cost: 2, target: 'self', icon: 'flame',
+    text: 'At the start of your turn, apply 2 Burn to ALL enemies.', fx: [['power', 'furnace', 2]],
+    up: { cost: 1, text: 'At the start of your turn, apply 3 Burn to ALL enemies.', fx: [['power', 'furnace', 3]] },
+  },
+  venom_bloom: {
+    name: 'Venom Bloom', hero: 'ink', rarity: 'uncommon', type: 'skill', cost: 1, target: 'all', icon: 'ink',
+    text: 'Apply 2 Toxin and 2 Burn to ALL enemies.', fx: [['status', 'toxin', 2, 'all'], ['status', 'burn', 2, 'all']],
+    up: { text: 'Apply 3 Toxin and 3 Burn to ALL enemies.', fx: [['status', 'toxin', 3, 'all'], ['status', 'burn', 3, 'all']] },
+  },
+  detonate: {
+    name: 'Detonate the Deep', hero: 'ink', rarity: 'rare', type: 'attack', cost: 1, target: 'enemy', icon: 'flame',
+    text: 'Consume the enemy\'s Burn: deal damage equal to twice its Burn. If it has no Burn, deal 4.', fx: [['detonateBurn', 2, 4]],
+    up: { text: 'Consume Burn: deal damage equal to three times its Burn. If none, deal 6.', fx: [['detonateBurn', 3, 6]] },
+  },
+  sunken_nova: {
+    name: 'Sunken Nova', hero: 'shared', rarity: 'rare', type: 'attack', cost: 3, target: 'all', icon: 'crown',
+    text: 'Deal 12 damage to ALL enemies. Apply 4 Burn and 1 Shatter to ALL. Exhaust.', exhaust: true, fx: [['dmgAll', 12], ['status', 'burn', 4, 'all'], ['status', 'shatter', 1, 'all']],
+    up: { cost: 2, text: 'Deal 15 damage to ALL. Apply 5 Burn and 1 Shatter to ALL. Exhaust.', fx: [['dmgAll', 15], ['status', 'burn', 5, 'all'], ['status', 'shatter', 1, 'all']] },
+  },
+  // Balance note (v3 pass 2): Burn lines trade raw damage for Block melt, so
+  // Ember Lash (5+3 Burn) sits beside Twin Hooks (4x2) without dominating it,
+  // and Guardbreaker only outvalues Tide Slam against guarded enemies.
 
   // ---- curses (gained from events, never offered as rewards) ----------------
   silt: {

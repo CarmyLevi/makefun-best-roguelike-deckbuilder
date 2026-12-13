@@ -120,6 +120,37 @@ export const ENEMIES = {
       { kind: 'defend', block: 10, weight: 2, label: 'Lid Down' },
     ],
   },
+  cinder_angler: {
+    name: 'Cinder Angler', hp: [36, 44], art: 'angler', hue: 18,
+    moves: [
+      { kind: 'debuff', status: 'burn', n: 3, weight: 3, label: 'Cinder Lure' },
+      { kind: 'attack', dmg: 10, hits: 1, weight: 5, label: 'Ember Chomp' },
+      { kind: 'attack', dmg: 4, hits: 2, weight: 2, label: 'Searing Nibble' },
+    ],
+  },
+  prism_wraith: {
+    name: 'Prism Wraith', hp: [34, 42], art: 'squid', hue: 265,
+    moves: [
+      { kind: 'buff', status: 'artifact', n: 1, weight: 2, label: 'Refract' },
+      { kind: 'defend', block: 11, weight: 3, label: 'Glass Veil' },
+      { kind: 'attack', dmg: 7, hits: 2, weight: 4, label: 'Prism Lash' },
+      { kind: 'debuff', status: 'shatter', n: 1, weight: 1, label: 'Crack the Hull' },
+    ],
+  },
+  cinder_warden: {
+    name: 'Cinder Warden', hp: [98, 110], art: 'golem', hue: 22, elite: true,
+    moves: [
+      { kind: 'attack', dmg: 13, hits: 1, weight: 4, label: 'Forge Fist' },
+      { kind: 'debuff', status: 'burn', n: 4, weight: 2, label: 'Brand' },
+      { kind: 'charge', weight: 2, label: 'Stoking the Furnace...', then: { kind: 'attack', dmg: 22, hits: 1, label: 'Furnace Slam' } },
+      { kind: 'defend', block: 14, weight: 2, label: 'Slag Wall' },
+    ],
+    enrageMoves: [
+      { kind: 'attack', dmg: 16, hits: 1, weight: 4, label: 'Forge Fist' },
+      { kind: 'debuff', status: 'burn', n: 5, weight: 3, label: 'Brand' },
+      { kind: 'charge', weight: 3, label: 'Stoking the Furnace...', then: { kind: 'attack', dmg: 26, hits: 1, label: 'Furnace Slam' } },
+    ],
+  },
   drowned_monarch: {
     name: 'The Drowned Monarch', hp: [208, 218], art: 'monarch', hue: 230, boss: true,
     moves: [
@@ -137,6 +168,13 @@ export const ENEMIES = {
       { kind: 'summon', summon: 'drowned_acolyte', weight: 2, label: 'Summon the Court' },
       { kind: 'charge', weight: 3, label: 'Raising the Crown...', then: { kind: 'attack', dmg: 28, hits: 1, label: 'Crownfall' } },
     ],
+    phase3Moves: [
+      { kind: 'attack', dmg: 17, hits: 1, weight: 4, label: 'Scepter Strike' },
+      { kind: 'debuff', status: 'burn', n: 3, weight: 3, label: 'Crownfire' },
+      { kind: 'debuff', status: 'shatter', n: 1, weight: 2, label: 'Shatter the Hull' },
+      { kind: 'attack', dmg: 7, hits: 3, weight: 3, label: 'Royal Barrage' },
+      { kind: 'charge', weight: 3, label: 'Raising the Burning Crown...', then: { kind: 'attack', dmg: 30, hits: 1, label: 'Crownfall' } },
+    ],
   },
 };
 
@@ -149,10 +187,10 @@ export const ENCOUNTERS = {
   ],
   mid: [
     ['lantern_angler'], ['veil_squid'], ['rift_moray'], ['drowned_acolyte'],
-    ['needle_ray'], ['choir_medusa'],
+    ['needle_ray'], ['choir_medusa'], ['cinder_angler'], ['prism_wraith'],
     ['reefback_crab', 'glass_jelly'], ['lantern_eel', 'lantern_eel'],
     ['spine_urchin', 'veil_squid'], ['drowned_acolyte', 'glass_jelly'],
-    ['needle_ray', 'glass_jelly'],
+    ['needle_ray', 'glass_jelly'], ['cinder_angler', 'glass_jelly'],
   ],
   late: [
     ['rift_moray', 'lantern_angler'], ['veil_squid', 'veil_squid'],
@@ -161,8 +199,10 @@ export const ENCOUNTERS = {
     ['rift_moray', 'drowned_acolyte'],
     ['barnacle_brute'], ['barnacle_brute', 'needle_ray'],
     ['choir_medusa', 'lantern_eel'], ['needle_ray', 'veil_squid', 'glass_jelly'],
+    ['cinder_angler', 'prism_wraith'], ['prism_wraith', 'barnacle_brute'],
+    ['cinder_angler', 'needle_ray', 'glass_jelly'],
   ],
-  elite: [['hammerhead_warden'], ['broodmother'], ['gilded_mimic']],
+  elite: [['hammerhead_warden'], ['broodmother'], ['gilded_mimic'], ['cinder_warden']],
   boss: [['drowned_monarch']],
 };
 
@@ -182,7 +222,7 @@ export function intentText(intent) {
     case 'attack': return intent.hits > 1 ? `${intent.dmg}×${intent.hits}` : `${intent.dmg}`;
     case 'defend': return 'Block';
     case 'buff': return 'Buff';
-    case 'debuff': return 'Debuff';
+    case 'debuff': return intent.status === 'burn' ? `Burn ${intent.n}` : intent.status === 'shatter' ? 'Shatter!' : 'Debuff';
     case 'summon': return 'Summon';
     case 'charge': return 'Charging!';
     default: return '';

@@ -290,8 +290,13 @@ body.shot .card.playable { animation: none; }
 /* ---- map ---------------------------------------------------------------- */
 .map-screen { max-width: 960px; margin: 0 auto; padding: 14px; text-align: center; }
 .map-screen h2 { margin: 6px 0 2px; }
+@media (max-height: 820px) {
+  .map-screen { padding: 8px 14px; }
+  .map-screen h2 { margin: 2px 0; font-size: 22px; }
+  .map-hint { margin: 2px 0 6px; }
+}
 .map-hint { color: var(--ink-dim); font-size: 14px; }
-.map-svg { width: 100%; max-width: 880px; height: auto; background: rgba(4, 22, 38, 0.55); border: 1px solid var(--panel-edge); border-radius: 14px; }
+.map-svg { width: min(880px, 100%, calc((100vh - 215px) * 1.375)); height: auto; background: rgba(4, 22, 38, 0.55); border: 1px solid var(--panel-edge); border-radius: 14px; }
 .map-path { fill: none; stroke: rgba(159, 195, 217, 0.35); stroke-width: 2; stroke-dasharray: 5 5; }
 .map-path.walked { stroke: rgba(122, 255, 176, 0.55); }
 .map-path.active { stroke: var(--brass); stroke-width: 2.6; }
@@ -372,6 +377,40 @@ body.shot .card.playable { animation: none; }
 
 body.shot .intent.danger, body.shot .intent.kind-charge, body.shot .map-node.available circle { animation: none; }
 body.shot .hand-slot { transition: none; }
+
+/* ---- v3: combo, tutorial, summary, motion & touch ------------------------ */
+.combo-banner {
+  max-width: 760px; margin: 4px auto; text-align: center; font-weight: 900; letter-spacing: 0.5px;
+  color: #0a2438; background: linear-gradient(90deg, #7affb0, #6ee7ff); border-radius: 999px; padding: 6px 14px; font-size: 14px;
+}
+.phase-banner.phase3 { background: linear-gradient(90deg, #7a2a00, #4a1030, #7a2a00); border-color: #ff9d5c; }
+.enemy.phase2 .enemy-name .enraged { color: #ffb199; }
+.tutorial {
+  max-width: 880px; margin: 6px auto; background: rgba(8, 44, 66, 0.96); border: 1px solid var(--glow);
+  border-radius: 12px; padding: 10px 14px; font-size: 14.5px; line-height: 1.5; text-align: center;
+}
+.run-summary { margin: 14px auto; max-width: 680px; background: rgba(6, 28, 44, 0.9); border: 1px solid var(--brass); border-radius: 12px; padding: 12px; font-weight: 700; }
+.status-legend { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 4px auto 2px; color: var(--ink-dim); font-size: 12.5px; font-weight: 700; }
+.status-legend span { display: inline-flex; gap: 4px; align-items: center; background: rgba(4,22,38,.75); border: 1px solid var(--panel-edge); border-radius: 999px; padding: 3px 9px; }
+.run-summary .grade { color: var(--brass); font-size: 20px; }
+.achievements { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.achievement { display: inline-flex; gap: 4px; align-items: center; color: #ffe9a8; border: 1px solid rgba(244,201,93,.6); border-radius: 999px; padding: 3px 9px; font-size: 12.5px; }
+.replay-line { color: var(--ink-dim); font-size: 13px; margin-top: 8px; font-weight: 400; }
+.replay-line code { color: var(--glow); }
+.card:focus-visible, .btn:focus-visible, .topbtn:focus-visible, .enemy.targetable:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+.hand .card { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (pointer: coarse) {
+  .btn, .topbtn, .belt-slot { min-height: 44px; }
+  .hand-slot { margin: 0 -2px; }
+  .card-text { font-size: 12.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after {
+  animation: none !important; transition: none !important;
+}
+body.reduced-motion .floater { animation: none !important; opacity: 1; }
 
 @media (max-width: 860px) {
   .game-title { font-size: 42px; }

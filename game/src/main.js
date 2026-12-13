@@ -46,6 +46,8 @@ const state = {
     best: meta.best ?? null,
     ascensionUnlocked: meta.ascensionUnlocked ?? 0,
     ascension: 0,
+    reducedMotion: meta.reducedMotion ?? window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    tutorialStep: meta.tutorialDone ? null : 0,
     targetCursor: 0,
     muted: false,
     overlay: null,
@@ -63,6 +65,7 @@ const state = {
 };
 
 function render(events = []) {
+  document.body.classList.toggle('reduced-motion', !!state.ui.reducedMotion);
   renderApp(root, state);
   startBackground();
   if (events.length) animateEvents(root, events, sfx);
@@ -198,6 +201,17 @@ const actions = {
     setMuted(state.ui.muted);
     render();
   },
+  motion: () => {
+    state.ui.reducedMotion = !state.ui.reducedMotion;
+    saveMeta({ reducedMotion: state.ui.reducedMotion });
+    render();
+  },
+  'tutorial-next': () => {
+    if (state.ui.tutorialStep >= 2) { state.ui.tutorialStep = null; saveMeta({ tutorialDone: true }); }
+    else state.ui.tutorialStep++;
+    render();
+  },
+  'tutorial-skip': () => { state.ui.tutorialStep = null; saveMeta({ tutorialDone: true }); render(); },
   'end-turn': () => {
     const events = endTurn(state.run);
     state.ui.selectedUid = null;
@@ -400,9 +414,8 @@ let bgRunning = false;
 
 function startBackground() {
   if (bgRunning) return;
-  // Players who ask their OS for reduced motion get the still deep-sea
-  // gradient (drawn by CSS) instead of drifting bubbles and light rays.
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // Reduced motion (OS setting or the in-game Motion toggle): still gradient.
+  if (state.ui.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   bgRunning = true;
   const frame = (time) => {
     const canvas = document.getElementById('bg-canvas');
@@ -498,14 +511,14 @@ function stageShot(mode, seed) {
   if (mode === 'reward') {
     addCard('cross_current', true);
     addCard('whirlpool');
-    addCard('current_rider');
+    addCard('ember_lash');
     gainRelic(run, 'brass_lantern');
-    gainRelic(run, 'scavengers_hook');
-    gainPotion(run, 'energy_tonic');
+    gainRelic(run, 'ember_crown');
+    gainPotion(run, 'cinder_flask');
     run.floor = 7;
     run.hp = 49;
     run.gold = 148;
-    run.rewards = { gold: 42, cards: ['current_rider', 'whirlpool', 'maelstrom'], relic: 'dawn_lantern', potion: 'surge_flask', boss: false };
+    run.rewards = { gold: 42, cards: ['sunken_nova', 'guardbreaker', 'cinder_tide'], relic: 'shatter_lens', potion: 'shatter_tonic', boss: false };
     run.screen = 'reward';
     render();
     return;
@@ -521,81 +534,96 @@ function stageShot(mode, seed) {
   addCard('current_rider');
   gainRelic(run, 'brass_lantern');
   gainRelic(run, 'tide_charm');
-  gainRelic(run, 'barnacle_armor');
   gainRelic(run, 'dawn_lantern');
-  gainRelic(run, 'scavengers_hook');
+  gainRelic(run, 'ember_crown');
+  gainRelic(run, 'shatter_lens');
+  gainRelic(run, 'abyssal_drum');
   gainRelic(run, 'wide_belt');
   gainPotion(run, 'healing_draught');
-  gainPotion(run, 'energy_tonic');
+  gainPotion(run, 'cinder_flask');
   gainPotion(run, 'block_brew');
-  gainPotion(run, 'hex_vial');
+  gainPotion(run, 'shatter_tonic');
   run.floor = mode === 'boss' ? 15 : 8;
   const kind = mode === 'boss' ? 'boss' : 'battle';
   const combat = startCombat(run, kind);
   combat.firstCardFreeUsed = true; // the Dawn Lantern free card was already spent
-  combat.powers.push({ id: 'glow', n: 2 }, { id: 'tidecaller', n: 1 });
+  combat.powers.push({ id: 'glow', n: 2 }, { id: 'furnace', n: 2 }, { id: 'tidecaller', n: 1 });
   combat.statuses.might = 1;
+  state.ui.tutorialStep = null;
   if (mode === 'boss') {
-    combat.turn = 5;
+    combat.turn = 7;
     combat.flow = 4;
+    combat.combo = 3;
+    combat.cardsPlayed = 3;
     combat.energy = 2;
-    combat.playerBlock = 8;
-    run.hp = 34;
+    combat.playerBlock = 14;
+    run.hp = 31;
     const boss = combat.enemies[0];
-    boss.hp = 88;
+    boss.hp = 48;
     boss.enraged = true;
-    boss.phase = 2;
-    boss.statuses.might = 3;
-    boss.statuses.artifact = 2;
+    boss.phase = 3;
+    boss.block = 0;
+    boss.statuses.might = 4;
+    boss.statuses.artifact = 1;
+    boss.statuses.spines = 2;
     boss.statuses.vulnerable = 2;
-    boss.statuses.toxin = 6;
-    boss.intent = { kind: 'charge', label: 'Raising the Crown...', then: { kind: 'attack', dmg: 28, hits: 1, label: 'Crownfall' } };
+    boss.statuses.burn = 5;
+    boss.statuses.shatter = 1;
+    boss.intent = { kind: 'charge', label: 'Raising the Burning Crown...', then: { kind: 'attack', dmg: 30, hits: 1, label: 'Crownfall' } };
     boss.pendingMove = boss.intent.then;
     const acolyte = makeEnemy('drowned_acolyte', run.rng, 15);
     acolyte.hp = 24;
+    acolyte.statuses.burn = 3;
     acolyte.intent = { kind: 'buff', status: 'might', n: 1, all: true, label: 'Chant' };
     combat.enemies.push(acolyte);
     state.ui.stagedFloaters = {
-      'enemy-0': { text: '-26', cls: 'big' },
-      player: { text: 'Block 8', cls: 'blocknum' },
+      'enemy-0': { text: 'SHATTER!', cls: 'big' },
+      player: { text: 'Block 14', cls: 'blocknum' },
     };
-    run.log.push('The crown cracks — the Drowned Monarch enters Phase 2!');
-    run.log.push('Crownfall is coming: 28 damage next turn. Block or die.');
-    const wanted = ['leviathan_bite', 'maelstrom', 'tidal_reversal', 'cross_current', 'abyssal_guard'];
-    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cross_current' }));
+    run.log.push('The crown burns — the Drowned Monarch enters Phase 3!');
+    run.log.push('Crownfall 30 is coming. His Burn 5 melts his guard — finish him now.');
+    const wanted = ['sunken_nova', 'guardbreaker', 'cinder_tide', 'maelstrom', 'tidal_reversal'];
+    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cinder_tide' }));
   } else {
-    combat.turn = 3;
+    combat.turn = 4;
     combat.flow = 3;
+    combat.combo = 4;
+    combat.cardsPlayed = 4;
     combat.energy = 3;
     combat.playerBlock = 12;
     run.hp = 51;
-    // Three new enemies, three intents to read together: a multi-hit ray, a
-    // self-buffing brute behind Block, and a medusa about to summon.
-    const ray = makeEnemy('needle_ray', run.rng, 8);
-    ray.hp = 19;
-    ray.statuses.vulnerable = 2;
-    ray.statuses.toxin = 4;
-    ray.intent = { kind: 'attack', dmg: 3, hits: 3, label: 'Needle Flurry' };
+    // Cover fight: Burn + Shatter on a guarded brute, a cinder angler
+    // branding the player, and a prism wraith behind glass — three intents,
+    // two new statuses, relic bar, potion belt and a combo, all readable.
+    const angler = makeEnemy('cinder_angler', run.rng, 8);
+    angler.hp = 22;
+    angler.statuses.burn = 4;
+    angler.statuses.vulnerable = 2;
+    angler.intent = { kind: 'debuff', status: 'burn', n: 3, label: 'Cinder Lure' };
     const brute = makeEnemy('barnacle_brute', run.rng, 8);
-    brute.hp = 44;
-    brute.block = 10;
+    brute.hp = 41;
+    brute.block = 12;
     brute.statuses.might = 2;
     brute.statuses.spines = 3;
+    brute.statuses.burn = 5;
+    brute.statuses.shatter = 1;
     brute.intent = { kind: 'buff', status: 'might', n: 2, label: 'Flex Barnacles' };
-    const medusa = makeEnemy('choir_medusa', run.rng, 8);
-    medusa.hp = 31;
-    medusa.statuses.weak = 1;
-    medusa.intent = { kind: 'summon', summon: 'glass_jelly', label: 'Sing the Brood Awake' };
-    combat.enemies = [ray, brute, medusa];
+    const wraith = makeEnemy('prism_wraith', run.rng, 8);
+    wraith.hp = 29;
+    wraith.block = 8;
+    wraith.statuses.artifact = 1;
+    wraith.statuses.toxin = 3;
+    wraith.intent = { kind: 'attack', dmg: 7, hits: 2, label: 'Prism Lash' };
+    combat.enemies = [angler, brute, wraith];
     state.ui.stagedFloaters = {
-      'enemy-0': { text: '-14', cls: 'big' },
-      'enemy-2': { text: '-7', cls: '' },
+      'enemy-1': { text: 'SHATTER -12', cls: 'big' },
+      'enemy-0': { text: '-18', cls: 'big' },
       player: { text: 'Blocked', cls: 'blocked' },
     };
-    run.log.push('Needle Ray is poisoned (Toxin 4). The Brute is buffing itself.');
-    run.log.push('Kill the Choir Medusa before she summons the brood.');
-    const wanted = ['maelstrom', 'cross_current', 'tidal_reversal', 'whirlpool', 'abyssal_guard'];
-    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cross_current' }));
+    run.log.push('Burn 5 melts the Brute\'s Block; Shatter will break the rest.');
+    run.log.push('Combo ×4 — Guardbreaker turns his guard into yours.');
+    const wanted = ['sunken_nova', 'guardbreaker', 'cinder_tide', 'ember_lash', 'melt_guard'];
+    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cinder_tide' }));
   }
   combat.discardPile = [{ uid: 8100, id: 'harpoon_jab', upgraded: false }, { uid: 8101, id: 'hull_plating', upgraded: false }, { uid: 8102, id: 'current_rider', upgraded: false }];
   combat.events.length = 0;
