@@ -5,7 +5,7 @@
 import {
   createRun, enterNode, playCard, endTurn, resolvePending, usePotion,
   combatRewards, claimRewardCard, shopBuy, shopRemoveCard, leaveShop,
-  restAction, eventChoice, leaveTreasure, gainRelic, gainPotion, startCombat, makeEnemy, effectiveCost, HEROES,
+  restAction, eventChoice, leaveTreasure, gainRelic, gainPotion, startCombat, makeEnemy, effectiveCost, HEROES, continueEndless,
 } from './engine.js';
 import { effectiveCard } from './cards.js';
 import { availableNodes } from './mapgen.js';
@@ -190,6 +190,13 @@ const actions = {
   'new-run': () => {
     state.run = null;
     state.ui.seed = `dive-${Math.floor(Math.random() * 9000 + 1000)}`;
+    render();
+  },
+  endless: () => {
+    if (continueEndless(state.run)) {
+      toast(`Endless loop ${state.run.loop}: foes harden, Pearls grow. The descent begins again.`);
+      sfx.coin();
+    }
     render();
   },
   help: () => { state.ui.overlay = 'help'; render(); },
@@ -480,29 +487,33 @@ function stageShot(mode, seed) {
   state.run = run;
   const addCard = (id, upgraded = false) => run.deck.push({ uid: 9000 + run.deck.length, id, upgraded });
   if (mode === 'map') {
-    run.floor = 6;
-    // walk a plausible road to floor 6
+    run.floor = 11;
+    // Walk a plausible road through both act-boss gates into Act III, so
+    // the map shot shows all three act bands and the road taken.
     let current = run.map.floors[0][1];
     current.visited = true;
     run.map.currentId = current.id;
-    for (let f = 1; f < 6; f++) {
+    for (let f = 1; f < 11; f++) {
       const nexts = availableNodes(run.map);
       current = nexts[Math.min(1, nexts.length - 1)];
       current.visited = true;
       run.map.currentId = current.id;
     }
-    run.hp = 54;
-    run.gold = 176;
+    run.floor = 11;
+    run.hp = 58;
+    run.gold = 214;
     gainRelic(run, 'brass_lantern');
     gainRelic(run, 'tide_charm');
     gainRelic(run, 'dawn_lantern');
+    gainRelic(run, 'eclipse_prism');
+    gainRelic(run, 'crown_seal');
     gainRelic(run, 'wide_belt');
     gainPotion(run, 'healing_draught');
-    gainPotion(run, 'block_brew');
+    gainPotion(run, 'forecast_tonic');
     addCard('cross_current', true);
-    addCard('whirlpool');
-    addCard('brace');
-    addCard('current_rider');
+    addCard('eclipse_nova');
+    addCard('forecast_wall');
+    addCard('cinder_break');
     addCard('abyssal_guard');
     run.screen = 'map';
     render();
@@ -515,10 +526,10 @@ function stageShot(mode, seed) {
     gainRelic(run, 'brass_lantern');
     gainRelic(run, 'ember_crown');
     gainPotion(run, 'cinder_flask');
-    run.floor = 7;
-    run.hp = 49;
-    run.gold = 148;
-    run.rewards = { gold: 42, cards: ['sunken_nova', 'guardbreaker', 'cinder_tide'], relic: 'shatter_lens', potion: 'shatter_tonic', boss: false };
+    run.floor = 10;
+    run.hp = 52;
+    run.gold = 186;
+    run.rewards = { gold: 94, cards: ['eclipse_nova', 'cinder_break', 'forecast_wall'], relic: 'eclipse_prism', potion: 'forecast_tonic', boss: false, actBoss: true };
     run.screen = 'reward';
     render();
     return;
@@ -538,25 +549,30 @@ function stageShot(mode, seed) {
   gainRelic(run, 'ember_crown');
   gainRelic(run, 'shatter_lens');
   gainRelic(run, 'abyssal_drum');
+  gainRelic(run, 'eclipse_prism');
+  gainRelic(run, 'forecast_compass');
+  gainRelic(run, 'corona_crown');
   gainRelic(run, 'wide_belt');
   gainPotion(run, 'healing_draught');
-  gainPotion(run, 'cinder_flask');
-  gainPotion(run, 'block_brew');
-  gainPotion(run, 'shatter_tonic');
-  run.floor = mode === 'boss' ? 15 : 8;
+  gainPotion(run, 'eclipse_draught');
+  gainPotion(run, 'forecast_tonic');
+  gainPotion(run, 'corona_flask');
+  run.floor = mode === 'boss' ? 15 : 9;
   const kind = mode === 'boss' ? 'boss' : 'battle';
   const combat = startCombat(run, kind);
   combat.firstCardFreeUsed = true; // the Dawn Lantern free card was already spent
-  combat.powers.push({ id: 'glow', n: 2 }, { id: 'furnace', n: 2 }, { id: 'tidecaller', n: 1 });
+  combat.powers.push({ id: 'glow', n: 2 }, { id: 'furnace', n: 2 }, { id: 'tritide', n: 1 });
   combat.statuses.might = 1;
   state.ui.tutorialStep = null;
   if (mode === 'boss') {
-    combat.turn = 7;
+    combat.turn = 8; // Corona (turns 7-9): Burn ticks +2 under the forecast
+    combat.lastEclipseIndex = 2;
     combat.flow = 4;
     combat.combo = 3;
     combat.cardsPlayed = 3;
     combat.energy = 2;
     combat.playerBlock = 14;
+    combat.statuses.burn = 2;
     run.hp = 31;
     const boss = combat.enemies[0];
     boss.hp = 48;
@@ -581,49 +597,56 @@ function stageShot(mode, seed) {
       player: { text: 'Block 14', cls: 'blocknum' },
     };
     run.log.push('The crown burns — the Drowned Monarch enters Phase 3!');
-    run.log.push('Crownfall 30 is coming. His Burn 5 melts his guard — finish him now.');
-    const wanted = ['sunken_nova', 'guardbreaker', 'cinder_tide', 'maelstrom', 'tidal_reversal'];
-    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cinder_tide' }));
+    run.log.push('Forecast: Crownfall 30 next turn. Corona Burn ticks 9 — Eclipse Nova ends it now.');
+    const wanted = ['eclipse_nova', 'cinder_break', 'forecast_wall', 'corona_detonation', 'perfect_eclipse'];
+    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cinder_break' }));
   } else {
-    combat.turn = 4;
+    combat.turn = 8; // Corona: the Eclipse bar, forecast and ticks all sing
+    combat.lastEclipseIndex = 2;
     combat.flow = 3;
-    combat.combo = 4;
-    combat.cardsPlayed = 4;
+    combat.combo = 5;
+    combat.cardsPlayed = 5;
     combat.energy = 3;
-    combat.playerBlock = 12;
-    run.hp = 51;
-    // Cover fight: Burn + Shatter on a guarded brute, a cinder angler
-    // branding the player, and a prism wraith behind glass — three intents,
-    // two new statuses, relic bar, potion belt and a combo, all readable.
-    const angler = makeEnemy('cinder_angler', run.rng, 8);
-    angler.hp = 22;
-    angler.statuses.burn = 4;
-    angler.statuses.vulnerable = 2;
-    angler.intent = { kind: 'debuff', status: 'burn', n: 3, label: 'Cinder Lure' };
-    const brute = makeEnemy('barnacle_brute', run.rng, 8);
-    brute.hp = 41;
-    brute.block = 12;
-    brute.statuses.might = 2;
-    brute.statuses.spines = 3;
-    brute.statuses.burn = 5;
-    brute.statuses.shatter = 1;
-    brute.intent = { kind: 'buff', status: 'might', n: 2, label: 'Flex Barnacles' };
-    const wraith = makeEnemy('prism_wraith', run.rng, 8);
-    wraith.hp = 29;
-    wraith.block = 8;
-    wraith.statuses.artifact = 1;
-    wraith.statuses.toxin = 3;
-    wraith.intent = { kind: 'attack', dmg: 7, hits: 2, label: 'Prism Lash' };
-    combat.enemies = [angler, brute, wraith];
+    combat.playerBlock = 9;
+    combat.statuses.shatter = 1;
+    combat.statuses.burn = 2;
+    run.hp = 47;
+    // Cover fight (Act II, elite): the Eclipse Warden charges Eclipse Slam
+    // 28 while a Forge Golem hammers through your Shattered Block and a
+    // Gloam Ray dies to its Corona Burn tick — forecast chips, Eclipse bar,
+    // combo, full relic bar, new potions and a new-card hand, all readable.
+    const ray = makeEnemy('gloam_ray', run.rng, 9);
+    ray.hp = 6;
+    ray.statuses.burn = 5;
+    ray.statuses.vulnerable = 2;
+    ray.intent = { kind: 'attack', dmg: 4, hits: 3, label: 'Gloam Barbs' };
+    const warden = makeEnemy('eclipse_warden', run.rng, 9);
+    warden.hp = 58;
+    warden.enraged = true;
+    warden.phase = 2;
+    warden.block = 14;
+    warden.statuses.might = 2;
+    warden.statuses.burn = 6;
+    warden.statuses.shatter = 1;
+    warden.intent = { kind: 'charge', label: 'Raising the Eclipse...', then: { kind: 'attack', dmg: 28, hits: 1, label: 'Eclipse Slam' } };
+    warden.pendingMove = warden.intent.then;
+    const golem = makeEnemy('forge_golem', run.rng, 9);
+    golem.hp = 44;
+    golem.block = 8;
+    golem.statuses.spines = 2;
+    golem.statuses.toxin = 3;
+    golem.intent = { kind: 'attack', dmg: 13, hits: 1, label: 'Forge Hammer' };
+    combat.enemies = [ray, warden, golem];
+    combat.kind = 'elite';
     state.ui.stagedFloaters = {
-      'enemy-1': { text: 'SHATTER -12', cls: 'big' },
-      'enemy-0': { text: '-18', cls: 'big' },
-      player: { text: 'Blocked', cls: 'blocked' },
+      'enemy-1': { text: 'SHATTER -14', cls: 'big' },
+      'enemy-0': { text: 'Burn tick!', cls: 'big' },
+      player: { text: 'Forecast -17', cls: 'blocked' },
     };
-    run.log.push('Burn 5 melts the Brute\'s Block; Shatter will break the rest.');
-    run.log.push('Combo ×4 — Guardbreaker turns his guard into yours.');
-    const wanted = ['sunken_nova', 'guardbreaker', 'cinder_tide', 'ember_lash', 'melt_guard'];
-    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'cinder_tide' }));
+    run.log.push('Corona: Burn ticks +2. The Ray dies to its tick before it acts.');
+    run.log.push('Forecast −17: Shatter breaks your 9 Block, then Forge Hammer lands.');
+    const wanted = ['eclipse_nova', 'cinder_break', 'forecast_wall', 'corona_bloom', 'gloam_strike'];
+    combat.hand = wanted.map((id, i) => ({ uid: 8000 + i, id, upgraded: id === 'gloam_strike' }));
   }
   combat.discardPile = [{ uid: 8100, id: 'harpoon_jab', upgraded: false }, { uid: 8101, id: 'hull_plating', upgraded: false }, { uid: 8102, id: 'current_rider', upgraded: false }];
   combat.events.length = 0;

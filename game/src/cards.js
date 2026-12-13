@@ -1,4 +1,4 @@
-// The card pool for GLOOMCARDS (61 playable cards plus the Silt curse; v3 adds Burn/Shatter lines).
+// The card pool for GLOOMCARDS (78 playable cards plus the Silt curse; v3 adds Burn/Shatter lines, v4 adds Eclipse-tide lines).
 // Cards are data: a list of ops the engine
 // interprets, so balance lives here and rules live in engine.js. Two heroes
 // share a common pool and each adds signature cards: Mara the Diver rides
@@ -331,6 +331,100 @@ export const CARDS = {
   // Balance note (v3 pass 2): Burn lines trade raw damage for Block melt, so
   // Ember Lash (5+3 Burn) sits beside Twin Hooks (4x2) without dominating it,
   // and Guardbreaker only outvalues Tide Slam against guarded enemies.
+
+  // ---- v4: Eclipse tides (phase rotates every 3 turns) -----------------------
+  // Eclipse phases: 0 Gloam Tide (Attacks +2), 1 Umbra (Skills +3 Block,
+  // Burn melts 3/stack), 2 Corona (Burn/Toxin tick +2). Cards below read the
+  // current phase, shift it, or cash in the damage forecast.
+  gloam_strike: {
+    name: 'Gloam Strike', hero: 'shared', rarity: 'common', type: 'attack', cost: 1, target: 'enemy', icon: 'eclipse',
+    text: 'Deal 6 damage. Gloam Tide: deal 4 more.', fx: [['dmgEclipse', 6, 4, 0]],
+    up: { text: 'Deal 8 damage. Gloam Tide: deal 5 more.', fx: [['dmgEclipse', 8, 5, 0]] },
+  },
+  umbral_guard: {
+    name: 'Umbral Guard', hero: 'shared', rarity: 'common', type: 'skill', cost: 1, target: 'self', icon: 'eclipse',
+    text: 'Gain 6 Block. Umbra: gain 3 more Block.', fx: [['blockEclipse', 6, 3, 1]],
+    up: { text: 'Gain 8 Block. Umbra: gain 4 more Block.', fx: [['blockEclipse', 8, 4, 1]] },
+  },
+  corona_bloom: {
+    name: 'Corona Bloom', hero: 'ink', rarity: 'uncommon', type: 'skill', cost: 1, target: 'all', icon: 'flame',
+    text: 'Apply 2 Toxin and 2 Burn to ALL enemies. Corona: apply 2 more Burn.', fx: [['status', 'toxin', 2, 'all'], ['burnEclipse', 2, 2, 'all']],
+    up: { text: 'Apply 3 Toxin and 3 Burn to ALL. Corona: apply 2 more Burn.', fx: [['status', 'toxin', 3, 'all'], ['burnEclipse', 3, 2, 'all']] },
+  },
+  tide_turn: {
+    name: 'Turn the Tide', hero: 'diver', rarity: 'uncommon', type: 'skill', cost: 0, target: 'self', icon: 'swirl',
+    text: 'Shift the Eclipse to its next phase. Draw 1 card.', fx: [['eclipseShift'], ['draw', 1]],
+    up: { text: 'Shift the Eclipse to its next phase. Draw 2 cards.', fx: [['eclipseShift'], ['draw', 2]] },
+  },
+  cinder_break: {
+    name: 'Cinder Break', hero: 'shared', rarity: 'uncommon', type: 'attack', cost: 2, target: 'enemy', icon: 'flame',
+    text: 'Deal 7 damage, plus 3 per Burn on the enemy. If it is Shattered, deal 5 more.', fx: [['dmgBurnShatter', 7, 3, 5]],
+    up: { text: 'Deal 9 damage, plus 3 per Burn. If Shattered, deal 7 more.', fx: [['dmgBurnShatter', 9, 3, 7]] },
+  },
+  forecast_wall: {
+    name: 'Tidewall Forecast', hero: 'shared', rarity: 'uncommon', type: 'skill', cost: 1, target: 'self', icon: 'eye',
+    text: 'Gain Block equal to the incoming forecast (max 12), plus 3.', fx: [['blockForecast', 3, 12]],
+    up: { text: 'Gain Block equal to the incoming forecast (max 16), plus 5.', fx: [['blockForecast', 5, 16]] },
+  },
+  eclipse_nova: {
+    name: 'Eclipse Nova', hero: 'shared', rarity: 'rare', type: 'attack', cost: 3, target: 'all', icon: 'eclipse',
+    text: 'Deal 10 damage to ALL enemies. Apply 3 Burn and 1 Shatter to ALL. Corona: deal 6 more. Exhaust.', exhaust: true, fx: [['dmgAllEclipse', 10, 6, 2], ['status', 'burn', 3, 'all'], ['status', 'shatter', 1, 'all']],
+    up: { cost: 2, text: 'Deal 12 damage to ALL. Apply 3 Burn and 1 Shatter to ALL. Corona: deal 6 more. Exhaust.', fx: [['dmgAllEclipse', 12, 6, 2], ['status', 'burn', 3, 'all'], ['status', 'shatter', 1, 'all']] },
+  },
+  umbral_engine: {
+    name: 'Umbral Engine', hero: 'shared', rarity: 'rare', type: 'power', cost: 2, target: 'self', icon: 'eclipse',
+    text: 'Whenever the Eclipse shifts, gain 4 Block and draw 1 card.', fx: [['power', 'eclipseWard', 4]],
+    up: { cost: 1, text: 'Whenever the Eclipse shifts, gain 6 Block and draw 1 card.', fx: [['power', 'eclipseWard', 6]] },
+  },
+  gloam_volley: {
+    name: 'Gloam Volley', hero: 'diver', rarity: 'common', type: 'attack', cost: 1, target: 'enemy', icon: 'harpoon',
+    text: 'Deal 3 damage twice. Flow: shift the Eclipse.', flowCost: 1, fx: [['dmg', 3, 2]], flowFx: [['eclipseShift']],
+    up: { text: 'Deal 4 damage twice. Flow: shift the Eclipse.', fx: [['dmg', 4, 2]], flowFx: [['eclipseShift']] },
+  },
+  corona_lash: {
+    name: 'Corona Lash', hero: 'ink', rarity: 'common', type: 'attack', cost: 1, target: 'enemy', icon: 'flame',
+    text: 'Deal 4 damage. Apply 2 Burn. Corona: apply 2 Toxin.', fx: [['dmg', 4], ['status', 'burn', 2, 'enemy'], ['statusEclipse', 'toxin', 2, 2, 'enemy']],
+    up: { text: 'Deal 6 damage. Apply 3 Burn. Corona: apply 3 Toxin.', fx: [['dmg', 6], ['status', 'burn', 3, 'enemy'], ['statusEclipse', 'toxin', 3, 2, 'enemy']] },
+  },
+  prism_shatter: {
+    name: 'Prism Shatter', hero: 'shared', rarity: 'uncommon', type: 'skill', cost: 1, target: 'enemy', icon: 'eye',
+    text: 'Apply 1 Shatter and 2 Burn. If the enemy has Block, draw 1 card.', fx: [['status', 'shatter', 1, 'enemy'], ['status', 'burn', 2, 'enemy'], ['drawIfBlock', 1]],
+    up: { text: 'Apply 2 Shatter and 3 Burn. If the enemy has Block, draw 1 card.', fx: [['status', 'shatter', 2, 'enemy'], ['status', 'burn', 3, 'enemy'], ['drawIfBlock', 1]] },
+  },
+  perfect_eclipse: {
+    name: 'Perfect Eclipse', hero: 'diver', rarity: 'rare', type: 'skill', cost: 1, target: 'self', icon: 'compass',
+    text: 'Gain Block equal to 4 per Flow. Shift the Eclipse. Retain.', retain: true, fx: [['blockFlow', 4], ['eclipseShift']],
+    up: { text: 'Gain Block equal to 6 per Flow. Shift the Eclipse. Retain.', fx: [['blockFlow', 6], ['eclipseShift']] },
+  },
+  corona_detonation: {
+    name: 'Corona Detonation', hero: 'ink', rarity: 'rare', type: 'attack', cost: 2, target: 'enemy', icon: 'flame',
+    text: 'Consume Burn: deal damage equal to three times its Burn (4 if none). Corona: apply 3 Toxin to ALL.', fx: [['detonateBurn', 3, 4], ['statusEclipse', 'toxin', 3, 2, 'all']],
+    up: { text: 'Consume Burn: deal four times its Burn (6 if none). Corona: apply 4 Toxin to ALL.', fx: [['detonateBurn', 4, 6], ['statusEclipse', 'toxin', 4, 2, 'all']] },
+  },
+  read_the_deep: {
+    name: 'Read the Deep', hero: 'shared', rarity: 'common', type: 'skill', cost: 0, target: 'self', icon: 'sonar',
+    text: 'Draw 1 card. Gain Block equal to the incoming forecast (max 6).', fx: [['draw', 1], ['blockForecast', 0, 6]],
+    up: { text: 'Draw 2 cards. Gain Block equal to the incoming forecast (max 8).', fx: [['draw', 2], ['blockForecast', 0, 8]] },
+  },
+  gloam_slam: {
+    name: 'Gloam Slam', hero: 'shared', rarity: 'uncommon', type: 'attack', cost: 2, target: 'enemy', icon: 'anchor',
+    text: 'Deal 11 damage. Gloam Tide: apply 2 Vulnerable.', fx: [['dmg', 11], ['statusEclipse', 'vulnerable', 2, 0, 'enemy']],
+    up: { text: 'Deal 14 damage. Gloam Tide: apply 3 Vulnerable.', fx: [['dmg', 14], ['statusEclipse', 'vulnerable', 3, 0, 'enemy']] },
+  },
+  umbra_veil: {
+    name: 'Umbra Veil', hero: 'ink', rarity: 'uncommon', type: 'skill', cost: 1, target: 'self', icon: 'veil',
+    text: 'Gain 7 Block. Draw 1 card. Umbra: gain 3 more Block and remove your debuffs.', fx: [['blockEclipse', 7, 3, 1], ['draw', 1], ['cleanseEclipse', 1]],
+    up: { text: 'Gain 9 Block. Draw 1 card. Umbra: gain 4 more Block and remove your debuffs.', fx: [['blockEclipse', 9, 4, 1], ['draw', 1], ['cleanseEclipse', 1]] },
+  },
+  crown_three_tides: {
+    name: 'Crown of Three Tides', hero: 'shared', rarity: 'rare', type: 'power', cost: 2, target: 'self', icon: 'crown',
+    text: 'At turn start: Gloam gain 1 Flow, Umbra gain 3 Block, Corona apply 2 Burn to ALL.', fx: [['power', 'tritide']],
+    up: { cost: 1, text: 'At turn start: Gloam gain 1 Flow, Umbra gain 3 Block, Corona apply 2 Burn to ALL.', fx: [['power', 'tritide']] },
+  },
+  // Balance note (v4): Eclipse surges are phase-locked (one turn in three),
+  // so a surged common sits beside a plain uncommon without replacing it;
+  // forecast Block is capped so reading a 30-damage Crownfall never
+  // trivialises it, it only rewards playing the forecast card that turn.
 
   // ---- curses (gained from events, never offered as rewards) ----------------
   silt: {

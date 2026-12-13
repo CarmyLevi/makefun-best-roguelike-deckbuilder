@@ -1,6 +1,8 @@
 // GLOOMCARDS game engine: pure rules, no DOM. The renderer asks the engine
 // to act and animates the events it returns, and the tests replay whole runs
-// headlessly. A run is fifteen floors of rooms ending at the Drowned Monarch.
+// headlessly. A run is fifteen floors in three acts (each ending in a boss),
+// with rotating Eclipse tides, a live damage forecast, and Endless loops
+// beyond the Drowned Monarch.
 
 import { makeRng } from './rng.js';
 import { CARDS, STARTER_DECKS, effectiveCard, rewardPool, RARITY_WEIGHTS, ELITE_RARITY_WEIGHTS } from './cards.js';
@@ -44,6 +46,14 @@ export const RELICS = {
   shatter_lens: { name: 'Shatter Lens', icon: 'eye', text: 'Whenever you apply Shatter, also apply 1 Vulnerable. Shattered Block breaks before damage lands.' },
   abyssal_drum: { name: 'Abyssal Drum', icon: 'sonar', text: 'Every 3rd card you play each combat, gain 1 Energy.' },
   gilded_compass: { name: 'Gilded Compass', icon: 'compass', text: 'Elites pay 40 extra Pearls. Rest sites also grant 10 Pearls.' },
+  eclipse_prism: { name: 'Eclipse Prism', icon: 'eclipse', text: 'When the Eclipse shifts, gain 1 Flow and 3 Block.' },
+  corona_crown: { name: 'Corona Crown', icon: 'flame', text: 'Burn ticks on enemies deal 2 extra damage.' },
+  umbral_veil_relic: { name: 'Umbral Veil', icon: 'veil', text: 'In Umbra, your Skills gain 2 extra Block.' },
+  forecast_compass: { name: 'Forecast Compass', icon: 'eye', text: 'At the start of your turn, gain Block equal to half the incoming forecast (max 6).' },
+  shatter_prism: { name: 'Shatter Prism', icon: 'fang', text: 'When Shatter breaks an enemy\'s Block, that hit deals 3 extra damage.' },
+  cinder_heart: { name: 'Cinder Heart', icon: 'coral', text: 'When Burn ticks on an enemy, heal 1 HP.' },
+  crown_seal: { name: 'Crown Seal', icon: 'crown', text: 'Act-boss victories heal 15 extra HP and pay 30 extra Pearls.' },
+  deep_lantern: { name: 'Deep Lantern', icon: 'lantern', text: 'In Corona, draw 1 extra card at the start of your turn.' },
 };
 
 export const POTIONS = {
@@ -59,6 +69,9 @@ export const POTIONS = {
   hex_vial: { name: 'Hex Vial', icon: 'eye', text: 'Apply 2 Vulnerable to ALL enemies.', target: 'all' },
   cinder_flask: { name: 'Cinder Flask', icon: 'flame', text: 'Apply 6 Burn to ALL enemies. Burn melts Block each turn.', target: 'all' },
   shatter_tonic: { name: 'Shatter Tonic', icon: 'fang', text: 'Apply 2 Shatter to ALL enemies. Draw 1 card.', target: 'all' },
+  eclipse_draught: { name: 'Eclipse Draught', icon: 'eclipse', text: 'Shift the Eclipse to its next phase. Draw 1 card.', target: 'self' },
+  corona_flask: { name: 'Corona Flask', icon: 'flame', text: 'Apply 4 Burn and 2 Toxin to ALL enemies.', target: 'all' },
+  forecast_tonic: { name: 'Forecast Tonic', icon: 'eye', text: 'Gain Block equal to the incoming forecast (max 20).', target: 'self' },
 };
 
 export const EVENTS = [
@@ -133,8 +146,8 @@ export function createRun(seed, heroId = 'diver', ascension = 0) {
     relics: [], potions: [null, null, null],
     map: generateMap(rng),
     floor: 0, screen: 'map', combat: null, rewards: null, shop: null, event: null,
-    removeCount: 0, over: false, victory: false,
-    stats: { combatsWon: 0, elitesWon: 0, cardsPlayed: 0, damageDealt: 0, damageTaken: 0, goldEarned: 0, turns: 0, potionsUsed: 0, burnsApplied: 0, shatters: 0, maxCombo: 0, flawlessCombats: 0 },
+    removeCount: 0, over: false, victory: false, loop: 0, endlessAvailable: false,
+    stats: { combatsWon: 0, elitesWon: 0, actBossesWon: 0, cardsPlayed: 0, damageDealt: 0, damageTaken: 0, goldEarned: 0, turns: 0, potionsUsed: 0, burnsApplied: 0, shatters: 0, maxCombo: 0, flawlessCombats: 0, eclipseShifts: 0 },
     log: [],
     replay: [{ a: 'createRun', seed: String(seed), heroId, ascension: Math.max(0, Math.min(3, ascension)) }],
     combo: 0,
@@ -150,7 +163,7 @@ function record(run, action) {
 /** Deterministic run summary + score/grade for the end screen and meta. */
 export function runSummary(run) {
   const s = run.stats;
-  const score = run.floor * 120 + s.combatsWon * 90 + s.elitesWon * 260 + (run.victory ? 1500 : 0)
+  const score = run.floor * 120 + s.combatsWon * 90 + s.elitesWon * 260 + (s.actBossesWon ?? 0) * 400 + (run.loop ?? 0) * 1000 + (run.victory ? 1500 : 0)
     + Math.max(0, run.hp) * 4 + run.deck.length * 6 + run.relics.length * 70 + Math.floor(s.damageDealt / 3)
     + s.flawlessCombats * 120 + s.maxCombo * 25;
   const grade = run.victory ? (score >= 4200 ? 'S' : score >= 3400 ? 'A' : 'B') : score >= 2600 ? 'B' : score >= 1700 ? 'C' : 'D';
@@ -163,6 +176,9 @@ export function runSummary(run) {
   if (run.relics.length >= 5) achievements.push('Relic Hoard');
   if (s.burnsApplied >= 20) achievements.push('Cinderheart');
   if (s.shatters >= 5) achievements.push('Guardbreaker');
+  if ((s.actBossesWon ?? 0) >= 2) achievements.push('Act Breaker');
+  if ((s.eclipseShifts ?? 0) >= 4) achievements.push('Tide Turner');
+  if ((run.loop ?? 0) >= 1) achievements.push('Endless Diver');
   return { score, grade, achievements, floor: run.floor, victory: run.victory, heroId: run.heroId, seed: run.seed, deckSize: run.deck.length, relics: run.relics.length, turns: s.turns, replayActions: run.replay.length };
 }
 
@@ -219,16 +235,145 @@ function freshStatuses() {
 }
 
 export const STATUS_HELP = {
-  burn: 'At the start of its turn, melts 2 Block per stack, takes Burn damage, then Burn fades by 1.',
+  burn: 'At the start of its turn, melts 2 Block per stack (3 in Umbra), takes Burn damage, then Burn fades by 1.',
   shatter: 'The next hit that meets Block breaks ALL Block first, then damage lands. Consumes 1 Shatter.',
 };
 
-export function makeEnemy(id, rng, floor, ascension = 0) {
+// ---- Eclipse tides (v4) -----------------------------------------------------
+// The Eclipse rotates every 3 turns: Gloam Tide -> Umbra -> Corona -> ...
+// Cards and relics can shift it early. Every effect below is engine law and
+// is mirrored exactly by forecastDamage(), so the forecast never lies.
+export const ECLIPSE_PHASES = [
+  { id: 'gloam', name: 'Gloam Tide', icon: 'wave', desc: 'Attacks deal +2 damage.' },
+  { id: 'umbra', name: 'Umbra', icon: 'eclipse', desc: 'Skills gain +3 Block. Burn melts 3 Block per stack.' },
+  { id: 'corona', name: 'Corona', icon: 'flame', desc: 'Burn and Toxin ticks deal +2. Eclipse cards surge.' },
+];
+
+export function eclipseIndexForTurn(combat, turn) {
+  return ((Math.floor((Math.max(1, turn) - 1) / 3) + (combat.eclipseShift ?? 0)) % 3 + 3) % 3;
+}
+
+export function eclipsePhase(combat) {
+  const index = eclipseIndexForTurn(combat, combat.turn || 1);
+  const turnsLeft = 3 - ((Math.max(1, combat.turn || 1) - 1) % 3);
+  return { ...ECLIPSE_PHASES[index], index, turnsLeft, next: ECLIPSE_PHASES[(index + 1) % 3] };
+}
+
+function eclipseAtkBonus(combat) {
+  return eclipsePhase(combat).index === 0 ? 2 : 0;
+}
+
+function burnTickDamage(run, combat, stacks, turn) {
+  if (stacks <= 0) return 0;
+  const corona = eclipseIndexForTurn(combat, turn) === 2 ? 2 : 0;
+  const crown = hasRelic(run, 'corona_crown') ? 2 : 0;
+  return stacks + corona + crown;
+}
+
+function toxinTickDamage(combat, stacks, turn) {
+  if (stacks <= 0) return 0;
+  return stacks + (eclipseIndexForTurn(combat, turn) === 2 ? 2 : 0);
+}
+
+function shiftEclipse(run, combat, events) {
+  combat.eclipseShift = (combat.eclipseShift ?? 0) + 1;
+  run.stats.eclipseShifts++;
+  const phase = eclipsePhase(combat);
+  events.push({ t: 'eclipseShift', phase: phase.id, name: phase.name });
+  log(run, `The Eclipse shifts to ${phase.name}.`);
+  // Shift payoffs fire on every shift (natural rotation is handled at turn
+  // start; card/potion shifts land here immediately).
+  if (hasRelic(run, 'eclipse_prism')) {
+    gainFlow(run, combat, 1, events);
+    gainBlock(run, combat, 3, events);
+  }
+  const ward = combat.powers.find((p) => p.id === 'eclipseWard');
+  if (ward) {
+    gainBlock(run, combat, ward.n ?? 4, events);
+    drawCards(run, combat, 1, events);
+  }
+}
+
+/**
+ * Live damage forecast: exactly what the next enemy phase (plus your own
+ * Burn/Toxin tick at the next turn start) will do to your HP, after Block,
+ * Shatter breaks, Might/Weak/Vulnerable, and enemies dying to their own
+ * Burn/Toxin ticks before they can act. Charge intents deal 0 this phase
+ * and report their next-turn hit separately.
+ */
+export function forecastDamage(run, combat) {
+  const perEnemy = [];
+  let simBlock = combat.playerBlock;
+  let simShatter = combat.statuses.shatter;
+  let enemyTotal = 0;
+  let blockedTotal = 0;
+  let shatterBreaks = 0;
+  const hitAmount = (enemy, dmg) => {
+    let amount = dmg + enemy.statuses.might;
+    if (enemy.statuses.weak > 0) amount = Math.floor(amount * 0.75);
+    if (combat.statuses.vulnerable > 0) amount = Math.floor(amount * 1.5);
+    return Math.max(0, amount);
+  };
+  combat.enemies.forEach((enemy, index) => {
+    if (!enemy.alive) {
+      perEnemy.push({ index, name: enemy.name, raw: 0, blocked: 0, damage: 0, diesToTick: false, tickDamage: 0, chargeNext: 0, intentKind: null });
+      return;
+    }
+    const burnTick = burnTickDamage(run, combat, enemy.statuses.burn, combat.turn);
+    const toxinTick = toxinTickDamage(combat, enemy.statuses.toxin, combat.turn);
+    const tickDamage = burnTick + toxinTick;
+    const diesToTick = enemy.hp - burnTick <= 0 || enemy.hp - burnTick - toxinTick <= 0;
+    let raw = 0;
+    let blocked = 0;
+    let damage = 0;
+    let chargeNext = 0;
+    const intent = enemy.intent;
+    if (!diesToTick && intent?.kind === 'attack') {
+      const perHit = hitAmount(enemy, intent.dmg);
+      raw = perHit * (intent.hits ?? 1);
+      for (let h = 0; h < (intent.hits ?? 1); h++) {
+        let amount = perHit;
+        if (simShatter > 0 && simBlock > 0 && amount > 0) {
+          blocked += simBlock;
+          simBlock = 0;
+          simShatter--;
+          shatterBreaks++;
+        } else if (simBlock > 0) {
+          const b = Math.min(simBlock, amount);
+          blocked += b;
+          simBlock -= b;
+          amount -= b;
+        }
+        damage += amount;
+      }
+    } else if (!diesToTick && intent?.kind === 'charge' && intent.then) {
+      chargeNext = hitAmount(enemy, intent.then.dmg) * (intent.then.hits ?? 1);
+    }
+    enemyTotal += damage;
+    blockedTotal += blocked;
+    perEnemy.push({ index, name: enemy.name, raw, blocked, damage, diesToTick, tickDamage, chargeNext, intentKind: intent?.kind ?? null });
+  });
+  // Your own Burn/Toxin tick lands at the next turn start, under next
+  // turn's Eclipse phase (Corona there adds +2).
+  const playerBurnTick = combat.statuses.burn > 0
+    ? combat.statuses.burn + (eclipseIndexForTurn(combat, combat.turn + 1) === 2 ? 2 : 0)
+    : 0;
+  const playerToxinTick = toxinTickDamage(combat, combat.statuses.toxin, combat.turn + 1);
+  const playerTick = playerBurnTick + playerToxinTick;
+  return {
+    perEnemy, enemyTotal, blockedTotal, playerTick, playerBurnTick, playerToxinTick,
+    total: enemyTotal + playerTick, blockAfter: simBlock, shatterBreaks,
+    lethal: enemyTotal + playerTick >= run.hp,
+  };
+}
+
+export function makeEnemy(id, rng, floor, ascension = 0, loop = 0) {
   const def = ENEMIES[id];
   // Ascension: each level makes the deep hardier (+15% HP) and richer.
-  const hp = Math.round((rng.int(def.hp[0], def.hp[1]) + (floor > 10 && !def.boss ? 4 : 0)) * (1 + 0.15 * ascension));
+  // Endless loops harden every foe a further +30% HP per loop.
+  const hp = Math.round((rng.int(def.hp[0], def.hp[1]) + (floor > 10 && !def.boss ? 4 : 0)) * (1 + 0.15 * ascension + 0.3 * loop));
   const enemy = {
-    id, name: def.name, art: def.art, hue: def.hue, elite: !!def.elite, boss: !!def.boss,
+    id, name: def.name, art: def.art, hue: def.hue, elite: !!def.elite, boss: !!def.boss, actBoss: def.actBoss ?? 0,
     hp, maxHp: hp, block: 0, statuses: freshStatuses(), intent: null,
     lastMoves: [], enraged: false, phase: 1, alive: true,
   };
@@ -269,11 +414,11 @@ export function startCombat(run, kind) {
   const ids = encounterFor(floor, run.rng, kind);
   const combat = {
     kind, turn: 0, energy: 0, maxEnergy: 3 + (hasRelic(run, 'crown_fragment') ? 1 : 0),
-    enemies: ids.map((id) => makeEnemy(id, run.rng, floor, run.ascension)),
+    enemies: ids.map((id) => makeEnemy(id, run.rng, floor, run.ascension, run.loop ?? 0)),
     drawPile: run.rng.shuffle(run.deck.map((c) => ({ ...c }))),
     hand: [], discardPile: [], exhaustPile: [],
     playerBlock: 0, statuses: freshStatuses(), powers: [],
-    flow: 0, lastType: null, cardsPlayed: 0, firstAttackDone: false,
+    flow: 0, lastType: null, cardsPlayed: 0, firstAttackDone: false, eclipseShift: 0, lastEclipseIndex: 0,
     firstCardFreeUsed: false, tidewallUsed: false, hpAtStart: run.hp, combo: 0,
     pending: null, over: false, won: false, events: [],
   };
@@ -333,16 +478,29 @@ function startPlayerTurn(run, combat, events, first = false) {
   combat.lastType = null;
   combat.firstAttackDone = false;
   combat.combo = 0;
+  // Eclipse rotation: every 3 turns the phase advances. Natural shifts pay
+  // the same relic/power rewards as card-driven shifts.
+  const phaseNow = eclipsePhase(combat);
+  if (!first && phaseNow.index !== combat.lastEclipseIndex) {
+    run.stats.eclipseShifts++;
+    events.push({ t: 'eclipseShift', phase: phaseNow.id, name: phaseNow.name, natural: true });
+    log(run, `The Eclipse shifts to ${phaseNow.name}.`);
+    if (hasRelic(run, 'eclipse_prism')) { gainFlow(run, combat, 1, events); gainBlock(run, combat, 3, events); }
+    const ward = combat.powers.find((p) => p.id === 'eclipseWard');
+    if (ward) { gainBlock(run, combat, ward.n ?? 4, events); drawCards(run, combat, 1, events); }
+  }
+  combat.lastEclipseIndex = phaseNow.index;
   if (combat.statuses.burn > 0) {
-    const melted = Math.min(combat.playerBlock, combat.statuses.burn * 2);
+    const meltPer = phaseNow.index === 1 ? 3 : 2;
+    const melted = Math.min(combat.playerBlock, combat.statuses.burn * meltPer);
     combat.playerBlock -= melted;
     if (melted > 0) events.push({ t: 'burnMelt', who: 'player', amount: melted, burn: combat.statuses.burn });
-    damagePlayer(run, combat, combat.statuses.burn, events, { bypassBlock: true, source: 'burn' });
+    damagePlayer(run, combat, combat.statuses.burn + (phaseNow.index === 2 ? 2 : 0), events, { bypassBlock: true, source: 'burn' });
     combat.statuses.burn--;
     if (combat.over) return;
   }
   if (combat.statuses.toxin > 0) {
-    damagePlayer(run, combat, combat.statuses.toxin, events, { bypassBlock: true, source: 'toxin' });
+    damagePlayer(run, combat, toxinTickDamage(combat, combat.statuses.toxin, combat.turn), events, { bypassBlock: true, source: 'toxin' });
     combat.statuses.toxin--;
     if (combat.over) return;
   }
@@ -361,8 +519,22 @@ function startPlayerTurn(run, combat, events, first = false) {
   if (glow) gainBlock(run, combat, glow.n ?? 2, events);
   const tidecaller = combat.powers.find((p) => p.id === 'tidecaller');
   if (tidecaller) gainFlow(run, combat, tidecaller.n ?? 1, events);
+  // Crown of Three Tides: the phase itself pays a small dividend.
+  const tritide = combat.powers.find((p) => p.id === 'tritide');
+  if (tritide && !first) {
+    if (phaseNow.index === 0) gainFlow(run, combat, 1, events);
+    else if (phaseNow.index === 1) gainBlock(run, combat, 3, events);
+    else for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'burn', 2, events);
+  }
+  // Forecast Compass: reading the incoming hit is worth a little Block.
+  if (hasRelic(run, 'forecast_compass') && !first) {
+    const fc = forecastDamage(run, combat);
+    const gain = Math.min(6, Math.floor(fc.total / 2));
+    if (gain > 0) gainBlock(run, combat, gain, events);
+  }
   let draw = 5;
   if (first && hasRelic(run, 'echo_shell')) draw += 1;
+  if (hasRelic(run, 'deep_lantern') && phaseNow.index === 2) draw += 1;
   drawCards(run, combat, draw, events);
   events.push({ t: 'turn', turn: combat.turn });
 }
@@ -415,10 +587,13 @@ function applyStatus(run, combat, target, status, n, events) {
 function tickBurnEnemy(run, combat, enemy, events) {
   if (!enemy.alive || enemy.statuses.burn <= 0) return;
   const burn = enemy.statuses.burn;
-  const melted = Math.min(enemy.block, burn * 2);
+  // Umbra melts 3 Block per stack; Corona + Corona Crown raise the tick.
+  const meltPer = eclipsePhase(combat).index === 1 ? 3 : 2;
+  const melted = Math.min(enemy.block, burn * meltPer);
   enemy.block -= melted;
   if (melted > 0) events.push({ t: 'burnMelt', who: enemy.name, index: combat.enemies.indexOf(enemy), amount: melted, burn });
-  damageEnemy(run, combat, enemy, burn, events, { raw: true, bypassBlock: true, noSpines: true, source: 'burn' });
+  damageEnemy(run, combat, enemy, burnTickDamage(run, combat, burn, combat.turn), events, { raw: true, bypassBlock: true, noSpines: true, source: 'burn' });
+  if (hasRelic(run, 'cinder_heart') && !combat.over) healPlayer(run, 1, events);
   if (enemy.alive) enemy.statuses.burn = Math.max(0, enemy.statuses.burn - 1);
 }
 
@@ -439,6 +614,8 @@ function damageEnemy(run, combat, enemy, base, events, opts = {}) {
     enemy.block = 0;
     enemy.statuses.shatter--;
     run.stats.shatters++;
+    // Shatter Prism: a broken guard bites back for 3 extra damage.
+    if (hasRelic(run, 'shatter_prism')) amount += 3;
     events.push({ t: 'shatter', who: enemy.name, index: combat.enemies.indexOf(enemy), amount: shattered });
   } else if (!opts.bypassBlock && enemy.block > 0) {
     blocked = Math.min(enemy.block, amount);
@@ -459,7 +636,7 @@ function damageEnemy(run, combat, enemy, base, events, opts = {}) {
     checkCombatEnd(run, combat, events);
     // Scavenger's Hook: a kill feeds the hand (only while the fight goes on).
     if (!combat.over && hasRelic(run, 'scavengers_hook')) drawCards(run, combat, 1, events);
-  } else if (enemy.boss && enemy.phase === 2 && enemy.hp <= enemy.maxHp / 4) {
+  } else if (enemy.boss && ENEMIES[enemy.id].phase3Moves && enemy.phase === 2 && enemy.hp <= enemy.maxHp / 4) {
     // Phase 3 (v3): at a quarter health the crown burns. The Monarch gains
     // Might, Artifact and a burning aura (Burn on the player each turn via
     // his new table), and switches to the desperate phase-3 moves.
@@ -471,21 +648,23 @@ function damageEnemy(run, combat, enemy, base, events, opts = {}) {
     events.push({ t: 'enrage', who: enemy.name, phase: 3 });
     log(run, 'The crown burns — the Drowned Monarch enters Phase 3!');
   } else if (enemy.boss && !enemy.enraged && enemy.hp <= enemy.maxHp / 2) {
-    // Phase 2: the crown cracks. The Monarch gains Might and Artifact,
-    // calls a courtier to his side, and switches to the enrage move table
-    // (Decree of Ruin, Summon the Court, a heavier Crownfall).
+    // Phase 2 for every boss: the Monarch's crown cracks (Might + Artifact,
+    // a courtier, Decree of Ruin, a heavier Crownfall); act bosses surge
+    // with their own enrage tables (the Ink Sovereign inks a court jelly).
+    const def = ENEMIES[enemy.id];
     enemy.enraged = true;
     enemy.phase = 2;
-    enemy.statuses.might += 2;
-    enemy.statuses.artifact += 2;
-    if (combat.enemies.filter((e) => e.alive).length < 3) {
-      const courtier = makeEnemy('drowned_acolyte', run.rng, run.floor, run.ascension);
+    enemy.statuses.might += def.actBoss ? 1 : 2;
+    enemy.statuses.artifact += def.actBoss ? 1 : 2;
+    const summonId = def.phase2Summon ?? (def.actBoss ? null : 'drowned_acolyte');
+    if (summonId && combat.enemies.filter((e) => e.alive).length < 3) {
+      const courtier = makeEnemy(summonId, run.rng, run.floor, run.ascension, run.loop ?? 0);
       combat.enemies.push(courtier);
       events.push({ t: 'summon', who: courtier.name, index: combat.enemies.length - 1 });
     }
     enemy.intent = rollIntent(enemy, run.rng);
     events.push({ t: 'enrage', who: enemy.name, phase: 2 });
-    log(run, 'The crown cracks — the Drowned Monarch enters Phase 2!');
+    log(run, def.actBoss ? `${enemy.name} enters Phase 2!` : 'The crown cracks — the Drowned Monarch enters Phase 2!');
   } else if (enemy.elite && !enemy.enraged && enemy.hp <= enemy.maxHp / 2) {
     // Elite enrage (v3): every elite fights harder below half health.
     enemy.enraged = true;
@@ -549,6 +728,7 @@ function checkCombatEnd(run, combat, events) {
     events.push({ t: 'victory' });
     run.stats.combatsWon++;
     if (combat.kind === 'elite') run.stats.elitesWon++;
+    if (combat.kind === 'actboss') run.stats.actBossesWon++;
     if (run.hp >= combat.hpAtStart) { run.stats.flawlessCombats++; events.push({ t: 'flawless' }); }
     if (hasRelic(run, 'coral_heart')) healPlayer(run, 3, events);
   }
@@ -560,40 +740,90 @@ function aliveEnemies(combat) {
 
 function applyFx(run, combat, card, fxList, targetIndex, events, ctx) {
   const target = targetIndex != null ? combat.enemies[targetIndex] : null;
+  const cardType = effectiveCard(card).type;
+  // Gloam Tide: card Attacks deal +2 per hit. Umbra: Skills gain +3 Block
+  // (Umbral Veil relic adds +2 more). Eclipse-surge ops carry their own
+  // phase bonus instead of the generic Gloam bonus.
+  const atk = eclipseAtkBonus(combat);
+  const skillBlockBonus = () => (eclipsePhase(combat).index === 1 && cardType === 'skill'
+    ? 3 + (hasRelic(run, 'umbral_veil_relic') ? 2 : 0) : 0);
   for (const fx of fxList) {
     if (combat.over) break;
-    const [op, a, b, c] = fx;
+    const [op, a, b, c, d] = fx;
     switch (op) {
       case 'dmg': {
         const hits = b ?? 1;
-        for (let h = 0; h < hits; h++) if (target?.alive) damageEnemy(run, combat, target, a, events, {});
+        for (let h = 0; h < hits; h++) if (target?.alive) damageEnemy(run, combat, target, a + atk, events, {});
         break;
       }
       case 'dmgAll':
-        for (const e of aliveEnemies(combat)) damageEnemy(run, combat, e, a, events, {});
+        for (const e of aliveEnemies(combat)) damageEnemy(run, combat, e, a + atk, events, {});
         break;
       case 'dmgAllX':
-        for (let x = 0; x < ctx.xValue; x++) for (const e of aliveEnemies(combat)) damageEnemy(run, combat, e, a, events, {});
+        for (let x = 0; x < ctx.xValue; x++) for (const e of aliveEnemies(combat)) damageEnemy(run, combat, e, a + atk, events, {});
         break;
       case 'dmgPlayed': {
         const hits = 1 + (ctx.cardsPlayedBefore ?? 0);
-        for (let h = 0; h < hits; h++) if (target?.alive) damageEnemy(run, combat, target, a, events, {});
+        for (let h = 0; h < hits; h++) if (target?.alive) damageEnemy(run, combat, target, a + atk, events, {});
         break;
       }
       case 'dmgDiscard':
         if (target?.alive) damageEnemy(run, combat, target, a * combat.discardPile.length, events, {});
         break;
       case 'dmgIntent':
-        if (target?.alive) damageEnemy(run, combat, target, a + (target.intent?.kind === 'attack' ? b : 0), events, {});
+        if (target?.alive) damageEnemy(run, combat, target, a + atk + (target.intent?.kind === 'attack' ? b : 0), events, {});
         break;
       case 'dmgBlock':
         if (target?.alive) damageEnemy(run, combat, target, combat.playerBlock, events, { raw: true });
         break;
       case 'dmgFlow':
-        if (target?.alive) damageEnemy(run, combat, target, a + b * combat.flow, events, {});
+        if (target?.alive) damageEnemy(run, combat, target, a + atk + b * combat.flow, events, {});
         break;
-      case 'block': gainBlock(run, combat, a, events); break;
-      case 'blockFlow': gainBlock(run, combat, a * combat.flow, events); break;
+      case 'dmgEclipse':
+        if (target?.alive) damageEnemy(run, combat, target, a + (eclipsePhase(combat).index === c ? b : 0), events, {});
+        break;
+      case 'dmgAllEclipse':
+        for (const e of aliveEnemies(combat)) damageEnemy(run, combat, e, a + (eclipsePhase(combat).index === c ? b : 0), events, {});
+        break;
+      case 'dmgBurnShatter':
+        if (target?.alive) damageEnemy(run, combat, target, a + atk + b * target.statuses.burn + (target.statuses.shatter > 0 ? c : 0), events, {});
+        break;
+      case 'eclipseShift':
+        shiftEclipse(run, combat, events);
+        break;
+      case 'blockForecast': {
+        const fc = forecastDamage(run, combat);
+        gainBlock(run, combat, (a ?? 0) + Math.min(b ?? 12, fc.total) + skillBlockBonus(), events);
+        break;
+      }
+      case 'blockEclipse':
+        gainBlock(run, combat, a + (eclipsePhase(combat).index === c ? b : 0) + skillBlockBonus(), events);
+        break;
+      case 'burnEclipse': {
+        const n = a + (eclipsePhase(combat).index === 2 ? b : 0);
+        if (c === 'all') for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'burn', n, events);
+        else if (target?.alive) applyStatus(run, combat, target, 'burn', n, events);
+        break;
+      }
+      case 'statusEclipse': {
+        if (eclipsePhase(combat).index === c) {
+          if (d === 'all') for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, a, b, events);
+          else if (d === 'self') applyStatus(run, combat, 'player', a, b, events);
+          else if (target?.alive) applyStatus(run, combat, target, a, b, events);
+        }
+        break;
+      }
+      case 'drawIfBlock':
+        if (target?.alive && target.block > 0) drawCards(run, combat, a ?? 1, events);
+        break;
+      case 'cleanseEclipse':
+        if (eclipsePhase(combat).index === a) {
+          for (const s of DEBUFFS) combat.statuses[s] = 0;
+          events.push({ t: 'cleanse' });
+        }
+        break;
+      case 'block': gainBlock(run, combat, a + skillBlockBonus(), events); break;
+      case 'blockFlow': gainBlock(run, combat, a * combat.flow + skillBlockBonus(), events); break;
       case 'doubleBlock': combat.playerBlock *= 2; events.push({ t: 'block', who: 'player', amount: 0, total: combat.playerBlock }); break;
       case 'draw': drawCards(run, combat, a, events); break;
       case 'energy': combat.energy += a; events.push({ t: 'energy', energy: combat.energy }); break;
@@ -617,7 +847,7 @@ function applyFx(run, combat, card, fxList, targetIndex, events, ctx) {
           const removed = target.block;
           target.block = 0;
           if (removed > 0) events.push({ t: 'shatter', who: target.name, index: combat.enemies.indexOf(target), amount: removed });
-          damageEnemy(run, combat, target, a, events, { bypassBlock: true });
+          damageEnemy(run, combat, target, a + atk, events, { bypassBlock: true });
           if (removed > 0) gainBlock(run, combat, Math.min(removed, b ?? 6), events);
         }
         break;
@@ -634,7 +864,7 @@ function applyFx(run, combat, card, fxList, targetIndex, events, ctx) {
         break;
       }
       case 'dmgBurn':
-        if (target?.alive) damageEnemy(run, combat, target, a + b * target.statuses.burn, events, {});
+        if (target?.alive) damageEnemy(run, combat, target, a + atk + b * target.statuses.burn, events, {});
         break;
       case 'doubleToxin':
         if (target?.alive) { target.statuses.toxin *= 2; events.push({ t: 'status', who: target.name, status: 'toxin', n: target.statuses.toxin, total: target.statuses.toxin }); }
@@ -784,6 +1014,9 @@ export function usePotion(run, slot, targetIndex = null) {
     case 'hex_vial': for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'vulnerable', 2, events); break;
     case 'cinder_flask': for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'burn', 6, events); break;
     case 'shatter_tonic': for (const e of aliveEnemies(combat)) applyStatus(run, combat, e, 'shatter', 2, events); drawCards(run, combat, 1, events); break;
+    case 'eclipse_draught': shiftEclipse(run, combat, events); drawCards(run, combat, 1, events); break;
+    case 'corona_flask': for (const e of aliveEnemies(combat)) { applyStatus(run, combat, e, 'burn', 4, events); applyStatus(run, combat, e, 'toxin', 2, events); } break;
+    case 'forecast_tonic': gainBlock(run, combat, Math.min(20, forecastDamage(run, combat).total), events); break;
     default: break;
   }
   combat.events.push(...events);
@@ -822,7 +1055,7 @@ export function endTurn(run) {
     if (!enemy.alive) continue;
     enemy.block = 0;
     if (enemy.statuses.toxin > 0) {
-      damageEnemy(run, combat, enemy, enemy.statuses.toxin, events, { raw: true, bypassBlock: true, noSpines: true });
+      damageEnemy(run, combat, enemy, toxinTickDamage(combat, enemy.statuses.toxin, combat.turn), events, { raw: true, bypassBlock: true, noSpines: true });
       enemy.statuses.toxin--;
       if (!enemy.alive) continue;
     }
@@ -852,7 +1085,7 @@ export function endTurn(run) {
         break;
       case 'summon':
         if (aliveEnemies(combat).length < 4) {
-          const summoned = makeEnemy(move.summon, run.rng, run.floor, run.ascension);
+          const summoned = makeEnemy(move.summon, run.rng, run.floor, run.ascension, run.loop ?? 0);
           combat.enemies.push(summoned);
           events.push({ t: 'summon', who: summoned.name, index: combat.enemies.length - 1 });
         }
@@ -891,19 +1124,44 @@ export function combatRewards(run) {
   const combat = run.combat;
   const elite = combat.kind === 'elite';
   const boss = combat.kind === 'boss';
-  let gold = boss ? 150 : elite ? run.rng.int(35, 55) : run.rng.int(14, 26) + run.floor;
-  gold = Math.round(gold * (1 + 0.1 * run.ascension));
+  const actBoss = combat.kind === 'actboss';
+  let gold = boss ? 150 : actBoss ? run.rng.int(80, 100) : elite ? run.rng.int(35, 55) : run.rng.int(14, 26) + run.floor;
+  gold = Math.round(gold * (1 + 0.1 * run.ascension + 0.2 * (run.loop ?? 0)));
   if (hasRelic(run, 'pearl_purse')) gold = Math.round(gold * 1.25);
   if (elite && hasRelic(run, 'gilded_compass')) gold += 40;
+  if (actBoss && hasRelic(run, 'crown_seal')) gold += 30;
   run.gold += gold;
   run.stats.goldEarned += gold;
-  const rewards = { gold, cards: boss ? [] : rollCardRewards(run, elite), relic: null, potion: null, boss };
-  if (elite) rewards.relic = randomRelic(run);
+  const rewards = { gold, cards: boss ? [] : rollCardRewards(run, elite || actBoss), relic: null, potion: null, boss, actBoss };
+  if (elite || actBoss) rewards.relic = randomRelic(run);
   if (run.rng.chance(0.4) && run.potions.includes(null)) rewards.potion = randomPotion(run);
+  if (actBoss) {
+    // An act boss pays in recovery too: the next act starts harder.
+    healPlayer(run, Math.round(run.maxHp * 0.25) + (hasRelic(run, 'crown_seal') ? 15 : 0), []);
+    rewards.healed = true;
+  }
   run.rewards = rewards;
   run.screen = boss ? 'victory' : 'reward';
-  if (boss) { run.victory = true; run.over = true; }
+  if (boss) { run.victory = true; run.over = true; run.endlessAvailable = true; }
   return rewards;
+}
+
+/** Endless: after the crown, dive again on a fresh map with hardier foes. */
+export function continueEndless(run) {
+  if (!run.victory) return false;
+  run.loop = (run.loop ?? 0) + 1;
+  run.victory = false;
+  run.over = false;
+  run.endlessAvailable = false;
+  run.combat = null;
+  run.rewards = null;
+  run.map = generateMap(run.rng);
+  run.floor = 0;
+  run.screen = 'map';
+  healPlayer(run, Math.round(run.maxHp * 0.5), []);
+  record(run, { a: 'continueEndless', loop: run.loop });
+  log(run, `Endless loop ${run.loop}: the deep hardens and the descent begins again.`);
+  return true;
 }
 
 export const SKIP_REWARD_GOLD = 15;
@@ -1071,6 +1329,7 @@ export function enterNode(run, nodeId) {
   switch (node.type) {
     case 'battle': return startCombat(run, 'battle');
     case 'elite': return startCombat(run, 'elite');
+    case 'actboss': return startCombat(run, 'actboss');
     case 'boss': return startCombat(run, 'boss');
     case 'shop': return openShop(run);
     case 'rest': run.screen = 'rest'; return run;

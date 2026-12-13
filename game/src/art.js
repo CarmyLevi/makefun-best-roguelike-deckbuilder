@@ -28,6 +28,7 @@ const ICON_PATHS = {
   chest: '<rect x="4" y="10" width="16" height="9" rx="1.5"/><path d="M4 10 C4 6 8 4 12 4 C16 4 20 6 20 10"/><rect x="10.5" y="12" width="3" height="4" rx="1"/>',
   crown: '<path d="M4 17 L3 7 L8.5 11 L12 4 L15.5 11 L21 7 L20 17 Z"/><path d="M4 20 h16"/>',
   eye: '<path d="M2.5 12 C5.5 6.5 9 4 12 4 C15 4 18.5 6.5 21.5 12 C18.5 17.5 15 20 12 20 C9 20 5.5 17.5 2.5 12 Z"/><circle cx="12" cy="12" r="3.2"/>',
+  eclipse: '<circle cx="12" cy="12" r="7.5"/><path d="M12 4.5 a7.5 7.5 0 0 1 0 15 a9 9 0 0 1 0-15 Z"/><path d="M12 1.5 v2 M12 20.5 v2 M1.5 12 h2 M20.5 12 h2 M4.5 4.5 l1.4 1.4 M18.1 18.1 l1.4 1.4 M19.5 4.5 l-1.4 1.4 M5.9 18.1 l-1.4 1.4"/>',
 };
 
 export function icon(name, size = 20) {
@@ -57,6 +58,8 @@ export function creatureSvg(art, hue, opts = {}) {
     shark: `<path d="M14 56 C30 40 52 34 72 40 L88 30 L84 48 C88 54 84 62 76 64 C58 76 32 74 14 56Z" fill="${body}"/><path d="M14 56 L4 44 L8 58 L4 72Z" fill="${dark}"/><path d="M46 40 L56 26 L60 42Z" fill="${dark}"/><path d="M70 52 l5 6 4-7 5 6" stroke="#eaf6ff" stroke-width="3" fill="none" stroke-linejoin="round"/><circle cx="66" cy="46" r="3.6" fill="${glow}"/><circle cx="66" cy="46" r="1.6" fill="#0a1420"/>`,
     mimic: `<rect x="24" y="38" width="52" height="38" rx="6" fill="${dark}"/><path d="M24 44 C24 28 36 20 50 20 C64 20 76 28 76 44Z" fill="${body}"/><path d="M28 44 l6 7 6-7 6 7 6-7 6 7 6-7 6 7" stroke="#ffe9a8" stroke-width="3.4" fill="none" stroke-linejoin="round"/><circle cx="42" cy="34" r="3.4" fill="${glow}"/><circle cx="58" cy="34" r="3.4" fill="${glow}"/><rect x="45" y="56" width="10" height="12" rx="2" fill="#ffe9a8"/>`,
     monarch: `<path d="M50 30 C64 30 72 42 70 56 L78 86 L22 86 L30 56 C28 42 36 30 50 30Z" fill="${dark}"/><path d="M36 30 L32 12 L44 22 L50 8 L56 22 L68 12 L64 30Z" fill="#f4c95d"/><path d="M50 34 C58 34 62 42 61 50 C55 56 45 56 39 50 C38 42 42 34 50 34Z" fill="${body}"/><circle cx="45" cy="45" r="3" fill="${glow}"/><circle cx="55" cy="45" r="3" fill="${glow}"/><path d="M74 50 l8-16 M82 34 l-3 8" stroke="#f4c95d" stroke-width="4" stroke-linecap="round"/><circle cx="83" cy="32" r="4" fill="${glow}"/><path d="M38 66 h24" stroke="#f4c95d" stroke-width="3.4" stroke-linecap="round"/>`,
+    leviathan: `<path d="M12 62 C26 38 50 28 72 34 L90 22 L84 42 C88 50 84 60 74 62 C56 74 30 76 12 62Z" fill="${body}"/><path d="M12 62 L3 48 L7 62 L3 76Z" fill="${dark}"/><path d="M34 36 L42 18 L48 34Z M52 33 L62 16 L66 34Z" fill="${dark}"/><path d="M68 50 l5 7 4-8 5 7" stroke="#eaf6ff" stroke-width="3.2" fill="none" stroke-linejoin="round"/><circle cx="64" cy="43" r="4" fill="${glow}"/><circle cx="64" cy="43" r="1.8" fill="#0a1420"/><path d="M22 66 C34 72 52 72 66 64" stroke="${dark}" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="30" cy="52" r="4" fill="${glow}" opacity="0.7"/><circle cx="42" cy="58" r="3" fill="${glow}" opacity="0.7"/>`,
+    sovereign: `<path d="M34 42 C34 24 42 14 50 14 C58 14 66 24 66 42 C60 48 40 48 34 42Z" fill="${dark}"/><path d="M38 16 L34 5 L44 12 L50 3 L56 12 L66 5 L62 16Z" fill="#f4c95d"/><path d="M36 48 C28 60 34 72 26 86 M45 50 C42 64 47 74 42 88 M55 50 C52 64 57 74 53 88 M64 48 C58 60 64 72 56 86" stroke="${body}" stroke-width="5.4" fill="none" stroke-linecap="round"/><circle cx="43" cy="32" r="4" fill="${glow}"/><circle cx="57" cy="32" r="4" fill="${glow}"/><circle cx="43" cy="32" r="1.8" fill="#0a1420"/><circle cx="57" cy="32" r="1.8" fill="#0a1420"/><circle cx="50" cy="58" r="6" fill="${glow}"/><path d="M50 52 v-8" stroke="#f4c95d" stroke-width="3.4" stroke-linecap="round"/><circle cx="50" cy="50" r="44" fill="none" stroke="${glow}" stroke-width="1.6" stroke-dasharray="3 6" opacity="0.55"/>`,
   };
   const phase2 = opts.phase2 && art === 'monarch'
     ? `<circle cx="50" cy="52" r="46" fill="none" stroke="#ff6b6b" stroke-width="2.4" stroke-dasharray="6 5" opacity="0.9"/><path d="M14 84 C26 74 36 82 50 74 C64 82 74 74 86 84" stroke="#ff6b6b" stroke-width="3.4" fill="none" stroke-linecap="round"/><circle cx="50" cy="10" r="4.5" fill="#ff6b6b"/><path d="M22 70 C28 60 24 52 30 44 M78 70 C72 60 76 52 70 44" stroke="#ff9d5c" stroke-width="3" fill="none" stroke-linecap="round"/>`
@@ -96,7 +99,7 @@ export const STATUS_META = {
   regen: { label: 'Regen', icon: 'coral', color: '#7affb0', desc: 'Heals this much at the start of its turn, then fades by 1.' },
   frail: { label: 'Frail', icon: 'veil', color: '#c9a7ff', desc: 'Gains 25% less Block.' },
   artifact: { label: 'Artifact', icon: 'pearl', color: '#ffe9a8', desc: 'Negates the next debuff.' },
-  burn: { label: 'Burn', icon: 'flame', color: '#ff9d5c', desc: 'Melts 2 Block per stack, takes Burn damage at turn start, then fades by 1.' },
+  burn: { label: 'Burn', icon: 'flame', color: '#ff9d5c', desc: 'Melts 2 Block per stack (3 in Umbra), takes Burn damage at turn start (+2 in Corona), then fades by 1.' },
   shatter: { label: 'Shatter', icon: 'fang', color: '#ffd97a', desc: 'The next blocked hit breaks ALL Block first. Consumes 1 Shatter.' },
 };
 
@@ -108,4 +111,6 @@ export const POWER_META = {
   livingink: { label: 'Living Ink', icon: 'ink' },
   tidecaller: { label: 'Tidecaller', icon: 'wave' },
   furnace: { label: 'Pressure Furnace', icon: 'flame' },
+  eclipseWard: { label: 'Umbral Engine', icon: 'eclipse' },
+  tritide: { label: 'Crown of Three Tides', icon: 'crown' },
 };

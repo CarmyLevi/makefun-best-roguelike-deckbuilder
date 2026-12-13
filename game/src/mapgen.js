@@ -1,8 +1,21 @@
-// Branching run map for GLOOMCARDS: fifteen floors of rooms ending in the
-// boss. Every node can reach the boss and every node is reachable, so the
-// road ahead is always a real choice between risk and recovery.
+// Branching run map for GLOOMCARDS: fifteen floors in three acts, each act
+// ending in its own boss, then Endless loops beyond the crown. Every node
+// can reach the final boss and every node is reachable, so the road ahead
+// is always a real choice between risk and recovery.
 
 export const FLOORS = 15;
+
+export const ACTS = [
+  { act: 1, name: 'Act I — The Shallows', short: 'ACT I', floors: [1, 5], boss: 'Reef Leviathan' },
+  { act: 2, name: 'Act II — The Ink Court', short: 'ACT II', floors: [6, 10], boss: 'The Ink Sovereign' },
+  { act: 3, name: 'Act III — The Sunken Crown', short: 'ACT III', floors: [11, 15], boss: 'The Drowned Monarch' },
+];
+
+export function actForFloor(floor) {
+  if (!floor || floor <= 5) return ACTS[0];
+  if (floor <= 10) return ACTS[1];
+  return ACTS[2];
+}
 
 export const NODE_TYPES = {
   battle: { label: 'Battle', icon: 'sword', desc: 'Fight for Pearls and a card draft' },
@@ -11,14 +24,18 @@ export const NODE_TYPES = {
   shop: { label: 'Shop', icon: 'pearl', desc: 'Buy cards, Relics, potions; remove a card' },
   rest: { label: 'Rest Site', icon: 'flame', desc: 'Heal, upgrade a card, or gain Max HP' },
   treasure: { label: 'Treasure', icon: 'chest', desc: 'Free Pearls and a Relic' },
-  boss: { label: 'The Drowned Monarch', icon: 'crown', desc: 'The two-phase final boss' },
+  actboss: { label: 'Act Boss', icon: 'crown', desc: 'The boss of this act: win a Relic, a draft and a breather' },
+  boss: { label: 'The Drowned Monarch', icon: 'crown', desc: 'The three-phase final boss of Act III' },
 };
 
-function nodeTypeFor(floor, rng) {
+function nodeTypeFor(floor, rng, index = 0) {
   if (floor === 1) return 'battle';
   if (floor === FLOORS) return 'boss';
+  if (floor === 5 || floor === 10) return 'actboss';
   if (floor === 8) return 'treasure';
   if (floor === FLOORS - 1) return 'rest';
+  // A rest site is guaranteed before each act boss (floors 4 and 9).
+  if ((floor === 4 || floor === 9) && index === 0) return 'rest';
   const weights = [
     ['battle', 46],
     ['event', 18],
@@ -33,7 +50,9 @@ function nodeTypeFor(floor, rng) {
 export function generateMap(rng) {
   const floors = [];
   for (let floor = 1; floor <= FLOORS; floor++) {
-    const count = floor === FLOORS ? 1 : rng.int(3, 4);
+    // Act-boss floors (5, 10) and the final boss floor are single gates:
+    // every road through the act must face its boss.
+    const count = (floor === FLOORS || floor === 5 || floor === 10) ? 1 : rng.int(3, 4);
     const row = [];
     for (let i = 0; i < count; i++) {
       row.push({
@@ -41,7 +60,7 @@ export function generateMap(rng) {
         floor,
         index: i,
         x: count === 1 ? 0.5 : 0.12 + (0.76 * i) / (count - 1) + (rng.next() - 0.5) * 0.05,
-        type: nodeTypeFor(floor, rng),
+        type: nodeTypeFor(floor, rng, i),
         next: [],
         visited: false,
       });

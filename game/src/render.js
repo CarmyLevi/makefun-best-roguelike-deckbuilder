@@ -3,9 +3,19 @@
 // fanned hand, the branching map, and the screens between fights.
 
 import { CARDS, effectiveCard } from './cards.js';
-import { HEROES, RELICS, POTIONS, effectiveCost, deckGrouped, SKIP_REWARD_GOLD, runSummary, replayCode } from './engine.js';
-import { intentText } from './enemies.js';
-import { NODE_TYPES, nodeById, availableNodes } from './mapgen.js';
+import { HEROES, RELICS, POTIONS, effectiveCost, deckGrouped, SKIP_REWARD_GOLD, runSummary, replayCode, forecastDamage, eclipsePhase, ECLIPSE_PHASES } from './engine.js';
+import { intentText, ENEMIES } from './enemies.js';
+import { NODE_TYPES, nodeById, availableNodes, ACTS, actForFloor } from './mapgen.js';
+
+/** Honest content counts, computed from the data itself for the title. */
+export function contentCounts() {
+  return {
+    cards: Object.values(CARDS).filter((c) => c.rarity !== 'curse').length,
+    relics: Object.keys(RELICS).length,
+    potions: Object.keys(POTIONS).length,
+    foes: Object.keys(ENEMIES).length,
+  };
+}
 import { icon, creatureSvg, heroSvg, STATUS_META, POWER_META } from './art.js';
 
 function esc(text) {
@@ -48,30 +58,45 @@ function statusChips(statuses) {
   return chips.length ? `<div class="chips">${chips.join('')}</div>` : '';
 }
 
-function hpBar(hp, maxHp, block = 0) {
+function hpBar(hp, maxHp, block = 0, forecast = 0) {
   const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
-  return `<div class="hpbar"><div class="hpfill" style="width:${pct}%"></div><span class="hptext">${hp}/${maxHp}${block ? ` <span class="blocktag">${icon('shield', 12)} ${block}</span>` : ''}</span></div>`;
+  // Forecast overlay: the striped segment is the HP the forecast says you
+  // will lose next enemy phase, drawn at the right edge of your HP fill.
+  const fcPct = forecast > 0 ? Math.max(0, Math.min(pct, (forecast / maxHp) * 100)) : 0;
+  const fc = fcPct > 0 ? `<div class="hpforecast" style="left:${pct - fcPct}%;width:${fcPct}%"></div>` : '';
+  return `<div class="hpbar"><div class="hpfill" style="width:${pct}%"></div>${fc}<span class="hptext">${hp}/${maxHp}${block ? ` <span class="blocktag">${icon('shield', 12)} ${block}</span>` : ''}</span></div>`;
 }
 
-function intentHtml(enemy) {
+function intentHtml(enemy, fc = null) {
   const intent = enemy.intent;
   if (!intent) return '';
   const kindIcon = { attack: 'sword', defend: 'shield', buff: 'flame', debuff: 'eye', summon: 'bubble', charge: 'swirl' }[intent.kind] ?? 'question';
   const danger = intent.kind === 'attack' && (intent.dmg * (intent.hits ?? 1)) >= 15;
   const chargeNext = intent.kind === 'charge' && intent.then ? ` → ${intent.then.dmg}` : '';
+  // Per-enemy forecast chip: what THIS enemy will actually do to your HP
+  // after Block/Shatter and its own Burn/Toxin tick.
+  let chip = '';
+  if (fc) {
+    if (fc.diesToTick) chip = `<span class="fc-chip dies" title="Dies to its Burn/Toxin tick (${fc.tickDamage}) before it can act">Dies to tick −${fc.tickDamage}</span>`;
+    else if (intent.kind === 'attack') chip = fc.damage > 0
+      ? `<span class="fc-chip hit" title="Forecast: ${fc.raw} incoming, ${fc.blocked} blocked, ${fc.damage} reaches your HP">→ −${fc.damage} HP${fc.blocked ? ` (${fc.blocked} blocked)` : ''}</span>`
+      : `<span class="fc-chip safe" title="Forecast: fully blocked">→ Blocked</span>`;
+    else if (intent.kind === 'charge') chip = `<span class="fc-chip charge" title="Charging: hits for ${fc.chargeNext} next turn">→ ${fc.chargeNext} next turn</span>`;
+    else chip = `<span class="fc-chip safe" title="Forecast: no HP damage this turn">→ 0 HP</span>`;
+  }
   return `<div class="intent kind-${intent.kind} ${danger ? 'danger' : ''}" title="Intent: ${esc(intent.label)}">
     ${icon(kindIcon, 16)}<span>${esc(intentText(intent))}${chargeNext}</span><span class="intent-label">${esc(intent.label)}</span>
-  </div>`;
+  </div>${chip ? `<div class="fc-row">${chip}</div>` : ''}`;
 }
 
-function enemyHtml(enemy, index, ui) {
+function enemyHtml(enemy, index, ui, fc = null) {
   const targetable = ui.targeting != null && enemy.alive;
   const cursor = targetable && ui.targetCursor === index;
   const staged = ui.stagedFloaters?.[`enemy-${index}`];
   return `
   <div class="enemy ${enemy.alive ? '' : 'dead'} ${enemy.boss ? 'boss' : ''} ${enemy.elite ? 'elite' : ''} ${enemy.phase === 2 ? 'phase2' : ''} ${targetable ? 'targetable' : ''} ${cursor ? 'target-cursor' : ''}"
        data-enemy="${index}" role="${targetable ? 'button' : 'img'}" aria-label="${esc(enemy.name)}">
-    ${enemy.alive ? intentHtml(enemy) : ''}
+    ${enemy.alive ? intentHtml(enemy, fc) : ''}
     <div class="enemy-art">${creatureSvg(enemy.art, enemy.hue, { phase2: enemy.phase === 2 })}</div>
     <div class="enemy-name">${esc(enemy.name)}${enemy.phase === 3 ? ' <span class="enraged">PHASE 3</span>' : enemy.phase === 2 ? ' <span class="enraged">PHASE 2</span>' : enemy.enraged ? ' <span class="enraged">ENRAGED</span>' : ''}</div>
     ${hpBar(enemy.hp, enemy.maxHp, enemy.block)}
@@ -92,7 +117,7 @@ function topBar(run, ui) {
       <span class="hero-name">${esc(hero.name)}</span>
       <span class="top-hp">${icon('flame', 15)} ${run.hp}/${run.maxHp}</span>
       <span class="top-gold">${icon('pearl', 15)} ${run.gold}</span>
-      <span class="top-floor">${run.floor ? `Floor ${run.floor}/15` : 'The Descent'}</span>
+      <span class="top-floor">${run.floor ? `${actForFloor(run.floor).short} · Floor ${run.floor}/15` : 'The Descent'}${run.loop ? ` · Endless ${run.loop}` : ''}</span>
       <span class="top-seed" title="Run seed">seed ${esc(run.seed)}</span>
     </div>
     <div class="top-right">
@@ -125,14 +150,29 @@ function combatHtml(run, ui) {
     ? `<button class="belt-slot filled" data-potion="${i}" title="${esc(POTIONS[id].name)}: ${esc(POTIONS[id].text)} (click to use)">${icon(POTIONS[id].icon, 20)}<span>${esc(POTIONS[id].name)}</span></button>`
     : `<span class="belt-slot empty" title="Empty potion slot">${icon('flask', 20)}<span>Empty</span></span>`).join('')}</div>`;
   const phase3 = combat.enemies.some((e) => e.alive && e.phase === 3);
-  const phase2 = combat.enemies.some((e) => e.alive && e.phase === 2);
+  const bossPhase2 = combat.enemies.some((e) => e.alive && e.boss && e.phase === 2);
+  const enragedElite = combat.enemies.find((e) => e.alive && e.elite && e.enraged);
   const phaseBanner = phase3
     ? `<div class="phase-banner phase3">${icon('flame', 18)} PHASE 3 — The crown burns! Crownfire (Burn 3), Shatter the Hull, and Crownfall 30 are coming.</div>`
-    : phase2 ? `<div class="phase-banner">${icon('crown', 18)} PHASE 2 — The crown cracks! The Monarch gains Might + Artifact and calls his court.</div>` : '';
+    : bossPhase2 ? `<div class="phase-banner">${icon('crown', 18)} PHASE 2 — The boss surges with Might + Artifact and a deadlier move table. Read the forecast!</div>`
+    : enragedElite ? `<div class="phase-banner">${icon('flame', 18)} ENRAGED — ${esc(enragedElite.name)} fights harder below half HP. Its forecast chips just got bigger.</div>` : '';
   const comboBanner = combat.combo >= 2 ? `<div class="combo-banner" aria-live="polite">${icon('swirl', 16)} COMBO ×${combat.combo}${combat.combo >= 3 ? ' — Abyssal Drum rhythm!' : ''} · ${combat.cardsPlayed} cards this turn</div>` : '';
+  // Eclipse bar + damage forecast (v4): the phase that rules this turn, and
+  // exactly what the next enemy phase will do to your HP.
+  const phase = eclipsePhase(combat);
+  const forecast = forecastDamage(run, combat);
+  const eclipseBar = `<div class="eclipse-bar" aria-label="Eclipse phase">
+    <span class="eclipse-label">${icon('eclipse', 16)} ECLIPSE</span>
+    ${ECLIPSE_PHASES.map((p, i) => `<span class="eclipse-phase ${i === phase.index ? 'active' : ''}" title="${esc(p.name)}: ${esc(p.desc)}">${icon(p.icon, 14)} ${esc(p.name)}</span>`).join('<span class="eclipse-arrow">→</span>')}
+    <span class="eclipse-desc"><strong>${esc(phase.name)}:</strong> ${esc(phase.desc)} Shifts in ${phase.turnsLeft} turn${phase.turnsLeft === 1 ? '' : 's'} → ${esc(phase.next.name)}</span>
+  </div>`;
+  const forecastPanel = `<div class="forecast-panel ${forecast.lethal ? 'lethal' : forecast.total >= 15 ? 'heavy' : ''}" aria-live="polite" title="Forecast after Block, Shatter breaks and Burn/Toxin ticks">
+    ${icon('eye', 17)} <strong>Forecast: −${forecast.total} HP</strong>
+    <span>Enemies −${forecast.enemyTotal}${forecast.blockedTotal ? ` · ${forecast.blockedTotal} blocked` : ''}${forecast.shatterBreaks ? ` · Shatter breaks Block` : ''}${forecast.playerTick ? ` · tick −${forecast.playerTick}` : ''}${forecast.lethal ? ' · LETHAL!' : ''}</span>
+  </div>`;
   const tutorial = ui.tutorialStep != null && combat.turn <= 2 ? `<div class="tutorial" role="note"><strong>First dive:</strong> ${[
-    'Read the intent bubble above each enemy — that is next turn\'s move. Block the big red numbers.',
-    'Play cards with keys 1–9 or a tap, then tap a glowing enemy to target. Burn melts Block; Shatter breaks it.',
+    'Read the intent bubble and the Forecast above your HP — that is exactly the HP you will lose. Block the big red numbers.',
+    'Play cards with keys 1–9 or a tap, then tap a glowing enemy to target. Burn melts Block; Shatter breaks it; the Eclipse shifts every 3 turns.',
     'End Turn (E) when Energy runs out. Win, draft a card, then choose your next room on the map.',
   ][Math.min(ui.tutorialStep, 2)]} <button class="btn small" data-action="tutorial-next">${ui.tutorialStep >= 2 ? 'Got it' : 'Next'}</button> <button class="btn small" data-action="tutorial-skip">Skip</button></div>` : '';
   const stagedPlayer = ui.stagedFloaters?.player;
@@ -144,20 +184,22 @@ function combatHtml(run, ui) {
   const flowPips = Array.from({ length: 5 }, (_, i) => `<span class="flow-pip ${i < combat.flow ? 'on' : ''}"></span>`).join('');
   return `
   <section class="combat">
+    ${eclipseBar}
     <div class="battlefield">
       <div class="player-side" data-player>
         <div class="player-art">${heroSvg(hero.art)}</div>
         <div class="player-name">${esc(hero.name)}</div>
-        ${hpBar(run.hp, run.maxHp, combat.playerBlock)}
+        ${forecastPanel}
+        ${hpBar(run.hp, run.maxHp, combat.playerBlock, forecast.total)}
         ${statusChips(combat.statuses)}
         ${powers ? `<div class="chips">${powers}</div>` : ''}
         <div class="floaters" data-floaters="player">${stagedPlayer ? `<div class="floater staged ${stagedPlayer.cls ?? ''}">${esc(stagedPlayer.text)}</div>` : ''}</div>
       </div>
       <div class="versus">${icon('sword', 30)}</div>
-      <div class="enemy-side">${combat.enemies.map((e, i) => enemyHtml(e, i, ui)).join('')}</div>
+      <div class="enemy-side">${combat.enemies.map((e, i) => enemyHtml(e, i, ui, forecast.perEnemy[i])).join('')}</div>
     </div>
     ${phaseBanner}${comboBanner}${tutorial}
-    <div class="status-legend" aria-label="Status glossary"><span>${icon('flame', 13)} Burn melts Block</span><span>${icon('fang', 13)} Shatter breaks Block</span><span>${icon('flask', 13)} Toxin ticks</span><span>${icon('sword', 13)} Read intents first</span></div>
+    <div class="status-legend" aria-label="Status glossary"><span>${icon('eclipse', 13)} Eclipse shifts every 3 turns</span><span>${icon('eye', 13)} Forecast = HP you will lose</span><span>${icon('flame', 13)} Burn melts Block</span><span>${icon('fang', 13)} Shatter breaks Block</span><span>${icon('flask', 13)} Toxin ticks</span></div>
     <div class="combat-hud">${relicBar}${potionBelt}</div>
     ${pending}
     <div class="combat-bottom">
@@ -172,7 +214,7 @@ function combatHtml(run, ui) {
       <div class="pile exhaust-pile" title="Exhaust pile">${icon('flame', 20)}<span>${combat.exhaustPile.length}</span><label>Exhaust</label></div>
     </div>
     <div class="combat-log" aria-live="polite">${run.log.slice(-3).map((l) => `<div>${esc(l)}</div>`).join('')}</div>
-    <div class="turn-banner">Turn ${combat.turn}${combat.kind === 'elite' ? ' · ELITE' : combat.kind === 'boss' ? ' · BOSS' : ''}</div>
+    <div class="turn-banner">Turn ${combat.turn}${combat.kind === 'elite' ? ' · ELITE' : combat.kind === 'actboss' ? ` · ${actForFloor(run.floor).short} BOSS` : combat.kind === 'boss' ? ' · FINAL BOSS' : ''} · ${esc(phase.name)}</div>
   </section>`;
 }
 
@@ -181,7 +223,17 @@ function mapHtml(run, ui) {
   const W = 880;
   const H = 640;
   const pos = (node) => ({ x: 60 + node.x * (W - 120), y: H - 40 - ((node.floor - 1) / 14) * (H - 90) });
-  let paths = '';
+  // Act bands: three labelled territories, each capped by its boss gate.
+  const bandY = (floor) => H - 40 - ((floor - 1) / 14) * (H - 90);
+  let bands = '';
+  for (const act of ACTS) {
+    const top = bandY(act.floors[1]) - 34;
+    const bottom = bandY(act.floors[0]) + 30;
+    bands += `<rect class="act-band act-${act.act}" x="8" y="${top}" width="${W - 16}" height="${bottom - top}" rx="12"></rect>
+      <text class="act-label" x="18" y="${top + 20}">${esc(act.name.toUpperCase())}</text>
+      <text class="act-boss-label" x="${W - 18}" y="${top + 20}">BOSS: ${esc(act.boss)}</text>`;
+  }
+  let paths = bands;
   for (const row of run.map.floors) {
     for (const node of row) {
       for (const nxt of node.next) {
@@ -203,7 +255,8 @@ function mapHtml(run, ui) {
       const isCurrent = node.id === run.map.currentId;
       nodes += `<g class="map-node type-${node.type} ${isAvailable ? 'available' : ''} ${isCurrent ? 'current' : ''} ${node.visited ? 'visited' : ''}"
         transform="translate(${p.x},${p.y})" ${isAvailable ? `data-node="${node.id}" role="button" tabindex="0"` : ''}>
-        <circle r="${node.type === 'boss' ? 22 : 15}"></circle>
+        <circle r="${node.type === 'boss' ? 22 : node.type === 'actboss' ? 19 : 15}"></circle>
+        ${node.type === 'actboss' || node.type === 'boss' ? `<text class="boss-node-label" y="34">${esc(actForFloor(node.floor).boss)}</text>` : ''}
         <g transform="translate(-9,-9) scale(0.75)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${iconPathFor(node.type)}</svg></g>
         <title>Floor ${node.floor}: ${esc(meta.label)}</title>
       </g>`;
@@ -213,8 +266,8 @@ function mapHtml(run, ui) {
   nodes += currentLabel;
   return `
   <section class="map-screen">
-    <h2>The Descent — Floor ${run.floor || 0} of 15</h2>
-    <p class="map-hint">${ui.readonly ? 'Your road so far. The crown waits at the top.' : 'Choose your next room. Elites guard relics; rest sites heal or upgrade; the Monarch waits at the top.'}</p>
+    <h2>The Descent — ${run.floor ? actForFloor(run.floor).name : 'Act I — The Shallows'} · Floor ${run.floor || 0} of 15${run.loop ? ` · Endless ${run.loop}` : ''}</h2>
+    <p class="map-hint">${ui.readonly ? 'Your road so far. Each act ends at its boss gate; the crown waits at the top.' : 'Choose your next room. Every act ends in a boss fight (Relic + draft + a breather); elites guard relics; rest sites heal or upgrade.'}</p>
     <svg class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Run map">${paths}${nodes}</svg>
     <div class="map-legend">${Object.entries(NODE_TYPES).map(([type, meta]) => {
       const count = run.map.floors.flat().filter((n) => n.type === type).length;
@@ -233,6 +286,7 @@ function iconPathFor(type) {
     rest: '<path d="M12 3 C12 3 6 9 6 13.5 a6 6 0 0 0 12 0 C18 9 12 3 12 3 Z"/>',
     treasure: '<rect x="4" y="10" width="16" height="9" rx="1.5"/><path d="M4 10 C4 6 8 4 12 4 C16 4 20 6 20 10"/>',
     boss: '<path d="M4 17 L3 7 L8.5 11 L12 4 L15.5 11 L21 7 L20 17 Z"/><path d="M4 20 h16"/>',
+    actboss: '<path d="M4 17 L3 7 L8.5 11 L12 4 L15.5 11 L21 7 L20 17 Z"/><path d="M4 20 h16"/>',
   };
   return paths[type] ?? paths.battle;
 }
@@ -242,7 +296,8 @@ function rewardHtml(run, ui) {
   const cards = r.cards.map((id) => cardHtml({ uid: 0, id, upgraded: false }, {})).join('');
   return `
   <section class="panel-screen">
-    <h2>Victory!</h2>
+    <h2>${r.actBoss ? 'Act Boss Defeated!' : 'Victory!'}</h2>
+    ${r.actBoss ? `<p class="act-clear">${icon('crown', 16)} ${esc(actForFloor(run.floor).name)} cleared — the next act begins above. You recovered 25% HP.</p>` : ''}
     <p class="reward-line">${icon('pearl', 16)} +${r.gold} Pearls</p>
     ${r.relic || r.potion ? `<div class="reward-extras">
       ${r.relic ? `<span class="reward-extra relic-extra" title="${esc(RELICS[r.relic].text)}">${icon(RELICS[r.relic].icon, 20)} Relic: <strong>${esc(RELICS[r.relic].name)}</strong> — ${esc(RELICS[r.relic].text)}</span>` : ''}
@@ -338,6 +393,7 @@ function endHtml(run) {
       <div><span>${run.floor}</span><label>Floors reached</label></div>
       <div><span>${s.combatsWon}</span><label>Combats won</label></div>
       <div><span>${s.elitesWon}</span><label>Elites slain</label></div>
+      <div><span>${s.actBossesWon ?? 0}</span><label>Act bosses</label></div>
       <div><span>${s.cardsPlayed}</span><label>Cards played</label></div>
       <div><span>${s.damageDealt}</span><label>Damage dealt</label></div>
       <div><span>${s.goldEarned}</span><label>Pearls earned</label></div>
@@ -347,12 +403,14 @@ function endHtml(run) {
     <div class="run-summary"><span class="grade">Grade ${summary.grade}</span> · Score ${summary.score} · Best combo ×${s.maxCombo} · Flawless ${s.flawlessCombats}
     ${summary.achievements.length ? `<div class="achievements">${summary.achievements.map((a) => `<span class="achievement">${icon('crown', 13)} ${esc(a)}</span>`).join('')}</div>` : ''}
     <div class="replay-line">Replay code: <code>${esc(replayCode(run))}</code> (${summary.replayActions} actions — same seed + actions replay the same descent)</div></div>
-    <p class="seed-line">Seed: ${esc(run.seed)} · Hero: ${esc(HEROES[run.heroId].name)}</p>
+    <p class="seed-line">Seed: ${esc(run.seed)} · Hero: ${esc(HEROES[run.heroId].name)}${run.loop ? ` · Endless loop ${run.loop}` : ''}</p>
+    ${run.victory ? '<button class="btn primary big" data-action="endless">Continue Endless — harder foes, richer Pearls</button> ' : ''}
     <button class="btn primary big" data-action="new-run">Dive Again</button>
   </section>`;
 }
 
 function titleHtml(ui) {
+  const counts = contentCounts();
   const heroes = Object.values(HEROES).map((hero) => `
     <div class="hero-card ${ui.heroId === hero.id ? 'selected' : ''}" data-hero="${hero.id}" role="button" tabindex="0">
       <div class="hero-art">${heroSvg(hero.art)}</div>
@@ -365,7 +423,8 @@ function titleHtml(ui) {
   <section class="title-screen">
     <h1 class="game-title">GLOOMCARDS</h1>
     <p class="game-subtitle">The Sunken Crown · a roguelike deckbuilder</p>
-    <p class="title-blurb">Descend fifteen floors of drowned rooms. Build a deck from the trench's strange gifts, read every enemy's intent before it strikes, and take the crown from the Drowned Monarch — or join his court forever.</p>
+    <p class="title-blurb">Descend three acts of drowned rooms under a rotating Eclipse. Build a deck from the trench's strange gifts, read the damage forecast before every enemy strikes, break each act's boss, and take the crown from the Drowned Monarch — then dive Endless, or join his court forever.</p>
+    <p class="content-counts">${icon('eclipse', 15)} ${counts.cards} cards · ${counts.relics} relics · ${counts.foes} foes · ${counts.potions} potions · 3 Acts + Endless · Eclipse tides &amp; damage forecast</p>
     <div class="hero-row">${heroes}</div>
     <div class="title-actions">
       <label class="seed-label">Seed <input class="seed-input" data-seed value="${esc(ui.seed)}" maxlength="24"></label>
@@ -411,16 +470,17 @@ function helpOverlayHtml() {
     <div class="overlay-panel">
       <h2>How to Play</h2>
       <ul class="help-list">
-        <li><strong>Goal:</strong> climb 15 floors and defeat the Drowned Monarch.</li>
+        <li><strong>Goal:</strong> clear 3 acts (15 floors) — Reef Leviathan, the Ink Sovereign, then the Drowned Monarch — and keep diving in Endless.</li>
         <li><strong>Combat:</strong> each turn you draw 5 cards and gain 3 Energy. Click a card to play it; attacks need a target — click the enemy.</li>
-        <li><strong>Intents:</strong> the bubble above each enemy shows what it will do next turn. Plan your Block around big numbers.</li>
+        <li><strong>Intents &amp; Forecast:</strong> the bubble above each enemy shows its next move; the Forecast above your HP (and each enemy's chip) is exactly the HP you will lose after Block, Shatter and Burn/Toxin ticks. A charging enemy shows next turn's hit.</li>
+        <li><strong>Eclipse:</strong> every 3 turns the phase shifts — Gloam Tide (Attacks +2), Umbra (Skills +3 Block, Burn melts 3/stack), Corona (Burn/Toxin tick +2). Cards can shift it early.</li>
         <li><strong>Block</strong> absorbs damage but fades at the start of your next turn.</li>
         <li><strong>Flow (Mara):</strong> alternating card types builds Flow. Cards marked Flow spend it for bonus effects.</li>
         <li><strong>Toxin (Sef):</strong> poisoned enemies take damage each turn. Stack it, double it, siphon it.</li>
         <li><strong>Burn:</strong> melts 2 Block per stack at turn start, then burns for its stacks and fades by 1. Detonate it for burst.</li>
         <li><strong>Shatter:</strong> the next blocked hit breaks ALL Block first. Guardbreaker removes Block and turns it into your Block.</li>
-        <li><strong>Combos &amp; phases:</strong> cards played this turn build a combo (Abyssal Drum pays Energy every 3rd). Elites enrage below half HP; the Monarch has Phase 2 at half and Phase 3 at a quarter.</li>
-        <li><strong>The map:</strong> Elites are hard fights that drop Relics. Rest sites heal or upgrade. Shops sell cards, relics and potions.</li>
+        <li><strong>Combos &amp; phases:</strong> cards played this turn build a combo (Abyssal Drum pays Energy every 3rd). Elites enrage below half HP; every boss has Phase 2 at half HP, and the Monarch adds Phase 3 at a quarter.</li>
+        <li><strong>The map:</strong> each act ends in a boss gate that pays a Relic, a draft and 25% healing. Elites drop Relics. Rest sites heal or upgrade. Shops sell cards, relics and potions. Win, then Continue Endless on a harder fresh map.</li>
         <li><strong>Keys &amp; touch:</strong> 1–9 play a card, arrows + Enter target, E end turn, D deck, M map, H help, Esc close. On touch, tap a card then tap a glowing enemy. Motion toggle respects reduced-motion.</li>
       </ul>
       <button class="btn" data-action="close-overlay">Close (Esc)</button>
@@ -518,7 +578,7 @@ export function animateEvents(root, events, sfx) {
         }
         sfx.bigHit();
       }, at);
-    } else if (event.t === 'drum' || event.t === 'flawless') setTimeout(() => sfx.flow(), at);
+    } else if (event.t === 'drum' || event.t === 'flawless' || event.t === 'eclipseShift') setTimeout(() => sfx.flow(), at);
     else if (event.t === 'charge') setTimeout(() => sfx.charge(), at);
     else if (event.t === 'enrage') setTimeout(() => sfx.enrage(), at);
   }

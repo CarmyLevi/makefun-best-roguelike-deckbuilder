@@ -1,4 +1,4 @@
-// Enemy roster for GLOOMCARDS. Each enemy is a small move table: the engine
+// Enemy roster for GLOOMCARDS (29 foes: 22 regulars, 5 elites, 2 act bosses, the final boss). Each enemy is a small move table: the engine
 // rolls the next intent from it (never the same move three times running),
 // and the intent is shown to the player before it lands, so every turn is a
 // planning problem. Move kinds: attack, defend, buff, debuff, summon, charge.
@@ -151,6 +151,121 @@ export const ENEMIES = {
       { kind: 'charge', weight: 3, label: 'Stoking the Furnace...', then: { kind: 'attack', dmg: 26, hits: 1, label: 'Furnace Slam' } },
     ],
   },
+  // ---- v4: Eclipse-tide foes, a new elite, and the two act bosses -----------
+  silt_shambler: {
+    name: 'Silt Shambler', hp: [24, 31], art: 'golem', hue: 80,
+    moves: [
+      { kind: 'attack', dmg: 6, hits: 1, weight: 5, label: 'Mud Slam' },
+      { kind: 'debuff', status: 'frail', n: 1, weight: 2, label: 'Silt Spray' },
+      { kind: 'defend', block: 7, weight: 2, label: 'Settle' },
+    ],
+  },
+  coral_lancer: {
+    name: 'Coral Lancer', hp: [30, 38], art: 'ray', hue: 350,
+    moves: [
+      { kind: 'attack', dmg: 8, hits: 1, weight: 5, label: 'Coral Lance' },
+      { kind: 'buff', status: 'might', n: 1, weight: 2, label: 'Sharpen Coral' },
+      { kind: 'attack', dmg: 4, hits: 2, weight: 3, label: 'Twin Lances' },
+    ],
+  },
+  gloam_ray: {
+    name: 'Gloam Ray', hp: [32, 40], art: 'ray', hue: 255,
+    moves: [
+      { kind: 'attack', dmg: 4, hits: 3, weight: 5, label: 'Gloam Barbs' },
+      { kind: 'debuff', status: 'burn', n: 2, weight: 2, label: 'Umbral Sting' },
+      { kind: 'attack', dmg: 10, hits: 1, weight: 3, label: 'Eclipse Dive' },
+    ],
+  },
+  tide_witch: {
+    name: 'Tide Witch', hp: [34, 42], art: 'acolyte', hue: 180,
+    moves: [
+      { kind: 'buff', status: 'might', n: 1, all: true, weight: 3, label: 'Tide Blessing' },
+      { kind: 'debuff', status: 'weak', n: 1, weight: 3, label: 'Ebb Curse' },
+      { kind: 'attack', dmg: 9, hits: 1, weight: 4, label: 'Hex Bolt' },
+    ],
+  },
+  prism_crab: {
+    name: 'Prism Crab', hp: [44, 54], art: 'crab', hue: 275,
+    moves: [
+      { kind: 'defend', block: 13, weight: 3, label: 'Prism Shell' },
+      { kind: 'attack', dmg: 11, hits: 1, weight: 5, label: 'Refracted Claw' },
+      { kind: 'debuff', status: 'shatter', n: 1, weight: 2, label: 'Crack Hull' },
+      { kind: 'buff', status: 'artifact', n: 1, weight: 1, label: 'Polish Prism' },
+    ],
+  },
+  void_eel: {
+    name: 'Void Eel', hp: [38, 47], art: 'eel', hue: 290,
+    moves: [
+      { kind: 'attack', dmg: 5, hits: 3, weight: 5, label: 'Void Flurry' },
+      { kind: 'charge', weight: 2, label: 'Coiling in the Dark...', then: { kind: 'attack', dmg: 20, hits: 1, label: 'Void Crush' } },
+      { kind: 'debuff', status: 'vulnerable', n: 1, weight: 2, label: 'Gloam Glare' },
+    ],
+  },
+  crown_jelly: {
+    name: 'Crown Jelly', hp: [42, 50], art: 'medusa', hue: 45,
+    moves: [
+      { kind: 'summon', summon: 'glass_jelly', weight: 3, label: 'Crown the Brood' },
+      { kind: 'attack', dmg: 10, hits: 1, weight: 4, label: 'Regal Sting' },
+      { kind: 'buff', status: 'regen', n: 2, weight: 2, label: 'Gilded Pulse' },
+    ],
+  },
+  forge_golem: {
+    name: 'Forge Golem', hp: [54, 64], art: 'golem', hue: 28,
+    moves: [
+      { kind: 'attack', dmg: 13, hits: 1, weight: 5, label: 'Forge Hammer' },
+      { kind: 'debuff', status: 'burn', n: 3, weight: 3, label: 'Ember Brand' },
+      { kind: 'defend', block: 11, weight: 2, label: 'Slag Guard' },
+      { kind: 'buff', status: 'spines', n: 2, weight: 1, label: 'Molten Spines' },
+    ],
+  },
+  eclipse_warden: {
+    name: 'Eclipse Warden', hp: [104, 116], art: 'sovereign', hue: 260, elite: true,
+    moves: [
+      { kind: 'attack', dmg: 12, hits: 1, weight: 4, label: 'Umbral Blade' },
+      { kind: 'debuff', status: 'burn', n: 3, weight: 2, label: 'Corona Brand' },
+      { kind: 'charge', weight: 2, label: 'Raising the Eclipse...', then: { kind: 'attack', dmg: 24, hits: 1, label: 'Eclipse Slam' } },
+      { kind: 'defend', block: 14, weight: 2, label: 'Umbra Veil' },
+      { kind: 'debuff', status: 'shatter', n: 1, weight: 1, label: 'Shatter the Hull' },
+    ],
+    enrageMoves: [
+      { kind: 'attack', dmg: 15, hits: 1, weight: 4, label: 'Umbral Blade' },
+      { kind: 'debuff', status: 'burn', n: 4, weight: 3, label: 'Corona Brand' },
+      { kind: 'charge', weight: 3, label: 'Raising the Eclipse...', then: { kind: 'attack', dmg: 28, hits: 1, label: 'Eclipse Slam' } },
+      { kind: 'attack', dmg: 6, hits: 3, weight: 2, label: 'Tri-Tide Barrage' },
+    ],
+  },
+  reef_leviathan: {
+    name: 'Reef Leviathan', hp: [80, 88], art: 'leviathan', hue: 160, boss: true, actBoss: 1,
+    moves: [
+      { kind: 'attack', dmg: 11, hits: 1, weight: 4, label: 'Reef Ram' },
+      { kind: 'attack', dmg: 4, hits: 3, weight: 3, label: 'Coral Barrage' },
+      { kind: 'defend', block: 12, weight: 2, label: 'Reef Guard' },
+      { kind: 'charge', weight: 2, label: 'Drawing Breath...', then: { kind: 'attack', dmg: 21, hits: 1, label: 'Tidal Slam' } },
+    ],
+    enrageMoves: [
+      { kind: 'attack', dmg: 14, hits: 1, weight: 4, label: 'Reef Ram' },
+      { kind: 'attack', dmg: 5, hits: 3, weight: 3, label: 'Coral Barrage' },
+      { kind: 'buff', status: 'might', n: 1, weight: 2, label: 'Leviathan Rage' },
+      { kind: 'charge', weight: 3, label: 'Drawing Breath...', then: { kind: 'attack', dmg: 24, hits: 1, label: 'Tidal Slam' } },
+    ],
+  },
+  ink_sovereign: {
+    name: 'The Ink Sovereign', hp: [120, 132], art: 'sovereign', hue: 300, boss: true, actBoss: 2, phase2Summon: 'glass_jelly',
+    moves: [
+      { kind: 'attack', dmg: 13, hits: 1, weight: 4, label: 'Sovereign Stroke' },
+      { kind: 'debuff', status: 'burn', n: 3, weight: 2, label: 'Corona Decree' },
+      { kind: 'summon', summon: 'glass_jelly', weight: 2, label: 'Ink the Court' },
+      { kind: 'attack', dmg: 6, hits: 3, weight: 3, label: 'Ink Barrage' },
+      { kind: 'charge', weight: 2, label: 'Sealing the Decree...', then: { kind: 'attack', dmg: 26, hits: 1, label: 'Sovereign Fall' } },
+    ],
+    enrageMoves: [
+      { kind: 'attack', dmg: 16, hits: 1, weight: 4, label: 'Sovereign Stroke' },
+      { kind: 'debuff', status: 'shatter', n: 1, weight: 2, label: 'Shatter Decree' },
+      { kind: 'debuff', status: 'burn', n: 4, weight: 2, label: 'Corona Decree' },
+      { kind: 'attack', dmg: 7, hits: 3, weight: 3, label: 'Ink Barrage' },
+      { kind: 'charge', weight: 3, label: 'Sealing the Decree...', then: { kind: 'attack', dmg: 29, hits: 1, label: 'Sovereign Fall' } },
+    ],
+  },
   drowned_monarch: {
     name: 'The Drowned Monarch', hp: [208, 218], art: 'monarch', hue: 230, boss: true,
     moves: [
@@ -183,14 +298,18 @@ export const ENEMIES = {
 export const ENCOUNTERS = {
   early: [
     ['lantern_eel'], ['glass_jelly'], ['reefback_crab'], ['spine_urchin'],
-    ['lantern_eel', 'glass_jelly'],
+    ['silt_shambler'], ['coral_lancer'],
+    ['lantern_eel', 'glass_jelly'], ['silt_shambler', 'glass_jelly'],
   ],
   mid: [
     ['lantern_angler'], ['veil_squid'], ['rift_moray'], ['drowned_acolyte'],
     ['needle_ray'], ['choir_medusa'], ['cinder_angler'], ['prism_wraith'],
+    ['gloam_ray'], ['tide_witch'], ['prism_crab'],
     ['reefback_crab', 'glass_jelly'], ['lantern_eel', 'lantern_eel'],
     ['spine_urchin', 'veil_squid'], ['drowned_acolyte', 'glass_jelly'],
     ['needle_ray', 'glass_jelly'], ['cinder_angler', 'glass_jelly'],
+    ['gloam_ray', 'glass_jelly'], ['tide_witch', 'silt_shambler'],
+    ['coral_lancer', 'needle_ray'],
   ],
   late: [
     ['rift_moray', 'lantern_angler'], ['veil_squid', 'veil_squid'],
@@ -201,13 +320,19 @@ export const ENCOUNTERS = {
     ['choir_medusa', 'lantern_eel'], ['needle_ray', 'veil_squid', 'glass_jelly'],
     ['cinder_angler', 'prism_wraith'], ['prism_wraith', 'barnacle_brute'],
     ['cinder_angler', 'needle_ray', 'glass_jelly'],
+    ['void_eel'], ['forge_golem'], ['crown_jelly'],
+    ['gloam_ray', 'prism_crab'], ['void_eel', 'tide_witch'],
+    ['forge_golem', 'cinder_angler'], ['crown_jelly', 'gloam_ray'],
+    ['prism_crab', 'barnacle_brute'],
   ],
-  elite: [['hammerhead_warden'], ['broodmother'], ['gilded_mimic'], ['cinder_warden']],
+  elite: [['hammerhead_warden'], ['broodmother'], ['gilded_mimic'], ['cinder_warden'], ['eclipse_warden']],
+  actboss: { 1: [['reef_leviathan']], 2: [['ink_sovereign']] },
   boss: [['drowned_monarch']],
 };
 
 export function encounterFor(floor, rng, kind) {
   if (kind === 'boss') return ENCOUNTERS.boss[0].slice();
+  if (kind === 'actboss') return ENCOUNTERS.actboss[floor <= 5 ? 1 : 2][0].slice();
   if (kind === 'elite') return rng.pick(ENCOUNTERS.elite).slice();
   // The first two floors are always a single enemy: a fair first lesson in
   // reading intents before pairs start combining them.
